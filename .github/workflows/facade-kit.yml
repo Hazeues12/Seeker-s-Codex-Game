@@ -1,0 +1,29 @@
+name: Architecture Kit Lab
+on:
+  push:
+    branches: [anime-blender-lab]
+    paths:
+      - 'research/visual-production/experiments/chun_facade_kit.py'
+      - '.github/workflows/facade-kit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  facade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blender
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y blender python3-numpy
+      - name: Build architecture kit and comparison
+        run: blender -b --python-exit-code 1 --python research/visual-production/experiments/chun_facade_kit.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chun-facade-kit
+          path: visual_lab/output/facade_kit/
+          if-no-files-found: error
+          retention-days: 14
