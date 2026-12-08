@@ -35,7 +35,7 @@ def lock(name,control,width,depth,normal):
     for j in range(steps+1):
         t=j/steps;u=1-t
         p=u**3*a+3*u*u*t*b+3*u*t*t*c+t**3*d
-        tangent=(3*u*u*(b-a)+6*u*t*t*(c-b)+3*t*t*(d-c)) if False else (3*u*u*(b-a)+6*u*t*(c-b)+3*t*t*(d-c))
+        tangent=3*u*u*(b-a)+6*u*t*(c-b)+3*t*t*(d-c)
         tangent.normalize()
         outward=Vector(normal);outward=(outward-tangent*outward.dot(tangent))
         if outward.length<.01:outward=Vector((1,0,0))-tangent*tangent.x
