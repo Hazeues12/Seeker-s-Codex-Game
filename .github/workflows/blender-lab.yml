@@ -39,7 +39,7 @@ jobs:
       - name: Package Three.js browser lab
         run: |
           mkdir -p visual_lab/output/three/assets visual_lab/output/three/vendor/three
-          cp visual_lab/three/index.html visual_lab/output/three/
+          cp visual_lab/three/index.html visual_lab/three/landscape.html visual_lab/output/three/
           cp visual_lab/output/locomotion/Run_Held.glb visual_lab/output/three/assets/locomotion.glb
           cp visual_lab/output/combat/Sword_Slash.glb visual_lab/output/three/assets/combat.glb
           cp visual_lab/output/combat/combat_timing.json visual_lab/output/three/assets/
@@ -74,6 +74,25 @@ jobs:
             assert.equal(errors.length,0,errors.join(';'));
             fs.writeFileSync('visual_lab/output/three/browser-validation.json',JSON.stringify(info,null,2));
             console.log('THREE_BROWSER_PASS',JSON.stringify(info));
+            const graphicsErrors=[];page.on('console',m=>{if(m.type()==='error')graphicsErrors.push(m.text())});
+            await page.goto('http://localhost:8765/landscape.html');
+            await page.waitForFunction(()=>window.landscape?.ready||window.landscape?.error,{},{timeout:60000});
+            let land=await page.evaluate(()=>window.landscape);
+            assert(land.ready,JSON.stringify(land));assert.equal(land.grass,4800);assert.equal(land.trees,90);assert(land.drawCalls>0&&land.triangles>0);
+            await page.selectOption('#density','9600');
+            await page.waitForFunction(()=>window.landscape.grass===9600);
+            await page.locator('#wind').evaluate(e=>{e.value='1.7';e.dispatchEvent(new Event('input'))});
+            await page.waitForFunction(()=>window.landscape.wind===1.7);
+            await page.click('#dusk');await page.waitForFunction(()=>window.landscape.dusk);
+            await page.click('#pause');await page.waitForFunction(()=>window.landscape.paused);
+            const t=await page.evaluate(()=>window.landscape.time);
+            await page.waitForTimeout(250);
+            land=await page.evaluate(()=>window.landscape);assert.equal(land.time,t);
+            await page.click('#reset');await page.click('#pause');await page.waitForFunction(()=>window.landscape.time>t);
+            await page.screenshot({path:'visual_lab/output/three/landscape-preview.png'});
+            assert.equal(errors.length,0,errors.join(';'));assert.equal(graphicsErrors.length,0,graphicsErrors.join(';'));
+            fs.writeFileSync('visual_lab/output/three/landscape-validation.json',JSON.stringify(land,null,2));
+            console.log('THREE_LANDSCAPE_PASS',JSON.stringify(land));
           } finally {await browser.close();}
           EOF
           node /tmp/three-lab/test.mjs
