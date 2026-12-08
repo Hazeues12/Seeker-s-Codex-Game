@@ -78,4 +78,13 @@ bpy.ops.export_scene.gltf(filepath=str((out/'rin_head_v02.glb').resolve()),expor
 for name,loc in [('front',(0,-4,.65)),('three_quarter',(2,-4,1.25)),('side',(4,0,.65))]:
     cam.location=loc;cam.rotation_euler=(Vector((0,0,.65))-cam.location).to_track_quat('-Z','Y').to_euler()
     scene.render.filepath=str((out/(name+'.png')).resolve());bpy.ops.render.render(write_still=True)
+import sys
+sys.path.insert(0,str(Path("visual_lab").resolve()))
+from anime_shader import apply_all
+apply_all()
+scene.view_settings.view_transform='Standard'
+bpy.ops.wm.save_as_mainfile(filepath=str((out/'rin_toon_study.blend').resolve()))
+for name,loc in [('front',(0,-4,.65)),('three_quarter',(2,-4,1.25)),('side',(4,0,.65))]:
+    cam.location=loc;cam.rotation_euler=(Vector((0,0,.65))-cam.location).to_track_quat('-Z','Y').to_euler()
+    scene.render.filepath=str((out/('toon_'+name+'.png')).resolve());bpy.ops.render.render(write_still=True)
 print("RIN_HEAD_PASS")
