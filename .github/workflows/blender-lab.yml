@@ -23,7 +23,7 @@ jobs:
       - name: Build and render
         run: blender -b --python-exit-code 1 --python visual_lab/blender_smoke.py
       - name: Build Rin head study
-        run: blender -b --python-exit-code 1 --python visual_lab/rin_head.py
+        run: blender -b --python-exit-code 1 --python visual_lab/rin_geometry_v08.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
