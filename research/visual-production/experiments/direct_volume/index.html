@@ -10,18 +10,18 @@ struct VOut{@builtin(position) pos:vec4<f32>,@location(0) uv:vec2<f32>}
 fn cell(p:vec3<i32>)->vec2<f32>{let q=vec3<u32>(clamp(p,vec3<i32>(0),vec3<i32>(31)));return field[q.x+q.y*32u+q.z*1024u];}
 fn sampleField(p:vec3<f32>)->vec2<f32>{let q=clamp(p*31.,vec3<f32>(0.),vec3<f32>(31.));let b=vec3<i32>(floor(q));let f=fract(q);var v=vec2<f32>(0.);for(var z=0;z<2;z++){for(var y=0;y<2;y++){for(var x=0;x<2;x++){let d=vec3<i32>(x,y,z);let w=mix(vec3<f32>(1.)-f,f,vec3<f32>(d));v+=cell(b+d)*w.x*w.y*w.z;}}}return v;}
 @fragment fn fs(i:VOut)->@location(0) vec4<f32>{
- let target=vec3<f32>(.5,.45,.5);let ro=target+vec3<f32>(sin(u.angle)*2.7,.62,cos(u.angle)*2.7);let forward=normalize(target-ro);let right=normalize(cross(forward,vec3<f32>(0.,1.,0.)));let up=cross(right,forward);
+ let lookAtPoint=vec3<f32>(.5,.45,.5);let ro=lookAtPoint+vec3<f32>(sin(u.angle)*2.7,.62,cos(u.angle)*2.7);let forward=normalize(lookAtPoint-ro);let right=normalize(cross(forward,vec3<f32>(0.,1.,0.)));let up=cross(right,forward);
  let rd=normalize(forward+right*i.uv.x*u.aspect*.31+up*i.uv.y*.31);
  let safe=select(vec3<f32>(-1.),vec3<f32>(1.),rd>=vec3<f32>(0.))*max(abs(rd),vec3<f32>(.00001));
  let a=-ro/safe;let b=(vec3<f32>(1.)-ro)/safe;let lo=min(a,b);let hi=max(a,b);let start=max(0.,max(lo.x,max(lo.y,lo.z)));let end=min(hi.x,min(hi.y,hi.z));
  let bg=vec3<f32>(.028,.042,.071)*(1.+.35*i.uv.y);var rgb=vec3<f32>(0.);var trans=1.;
  if(end>start){let ds=(end-start)/u.steps;for(var j=0u;j<80u;j++){if(f32(j)>=u.steps||trans<.015){break;}let p=ro+rd*(start+(f32(j)+.5)*ds);let f=sampleField(p);let d=f.x;let h=clamp(f.y*1.6,0.,1.);let alpha=1.-exp(-d*ds*12.);
  let smoke=vec3<f32>(.12,.15,.20);let fire=mix(vec3<f32>(.95,.13,.015),vec3<f32>(1.5,1.05,.32),smoothstep(.45,1.,h));let color=mix(smoke,fire,smoothstep(.09,.72,h));rgb+=trans*alpha*color;trans*=1.-alpha;}}
- let linear=rgb+bg*trans;return vec4<f32>(pow(clamp(linear,vec3<f32>(0.),vec3<f32>(1.)),vec3<f32>(1./2.2)),1.);
+ let linearRgb=rgb+bg*trans;return vec4<f32>(pow(clamp(linearRgb,vec3<f32>(0.),vec3<f32>(1.)),vec3<f32>(1./2.2)),1.);
 }`;
 try{
  const sim=await makeGpu();const device=sim.device,canvas=$('view'),context=canvas.getContext('webgpu');if(!context)throw Error('WebGPU canvas unavailable');const format=navigator.gpu.getPreferredCanvasFormat();context.configure({device,format,alphaMode:'opaque'});
- const module=device.createShaderModule({code:shader});const info=await module.getCompilationInfo();if(info.messages.some(m=>m.type==='error'))throw Error(info.messages.map(m=>m.message).join(';'));
+ const module=device.createShaderModule({code:shader});const info=await module.getCompilationInfo();if(info.messages.some(m=>m.type==='error'))throw Error(info.messages.filter(m=>m.type==='error').map(m=>'WGSL '+m.lineNum+':'+m.linePos+' '+m.message).join(';'));
  const pipeline=await device.createRenderPipelineAsync({layout:'auto',vertex:{module,entryPoint:'vs'},fragment:{module,entryPoint:'fs',targets:[{format}]},primitive:{topology:'triangle-list'}});
  const uniform=device.createBuffer({size:16,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});const binds=new Map();let playing=false,busy=false,frames=0,validationErrors=0;
  device.addEventListener('uncapturederror',e=>{validationErrors++;$('status').textContent=e.error.message;});
@@ -33,5 +33,5 @@ try{
  sim.reset();for(const id of ['play','step','reset'])$(id).disabled=false;render();
  let last=0;async function tick(t){if(playing&&!busy&&t-last>=100){last=t;await advance(3);}requestAnimationFrame(tick);}requestAnimationFrame(tick);
  window.directAdvance=advance;
-}catch(e){window.directLab={ready:false,error:String(e)};$('status').textContent='Unavailable: '+e.message;}
+}catch(e){window.directLab={ready:false,error:String(e)};$('status').textContent='Unavailable: '+e.message;console.error('Direct volume initialization:',e);}
 </script></body></html>
