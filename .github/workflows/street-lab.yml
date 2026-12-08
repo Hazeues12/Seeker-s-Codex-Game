@@ -23,7 +23,7 @@ jobs:
           path: /tmp/architecture-source
       - name: Package street scene
         run: |
-          npm install --prefix /tmp/street-lab --no-audit --no-fund three@0.180.0 playwright@1.56.1
+          npm install --prefix /tmp/street-lab --no-audit --no-fund three@0.180.0 playwright@1.56.1 pngjs@7.0.0
           /tmp/street-lab/node_modules/.bin/playwright install --with-deps chromium
           mkdir -p /tmp/street-lab/site/{assets,vendor/three/examples}
           cp research/visual-production/experiments/street_lab/* /tmp/street-lab/site/
@@ -39,6 +39,7 @@ jobs:
           python3 -m http.server 8765 --directory /tmp/street-lab/site >/tmp/street-http.log 2>&1 &
           cat > /tmp/street-lab/test.mjs <<'EOF'
           import {chromium} from 'playwright';
+          import {PNG} from 'pngjs';
           import assert from 'node:assert/strict';
           import fs from 'node:fs';
           import {makeStreet,sampleLoop,readingDistance} from './site/street-frame.mjs';
@@ -62,7 +63,8 @@ jobs:
             assert(initial.ready,JSON.stringify(initial));assert(initial.buildings>41&&initial.signs===8&&initial.facadeInstances===26&&initial.trees>0&&initial.landmarks===4);
             const geometry=await page.evaluate(()=>{const {street,districts,signs}=window.streetRoute;let maxGrade=0,maxHeightError=0;for(let i=0;i<1000;i++){const s=street.length*i/1000,f=street.at(s,1.8);maxGrade=Math.max(maxGrade,Math.abs(f.grade));maxHeightError=Math.max(maxHeightError,Math.abs(street.roadHeight(f.position[0],f.position[2])-f.position[1]));}return{length:street.length,maxGrade,maxHeightError,leadDistances:signs.map(a=>((a.landmark-a.lead)*a.direction+street.length)%street.length)}});
             assert(geometry.maxHeightError<.15,JSON.stringify(geometry));assert(geometry.leadDistances.every(x=>Math.abs(x-100/3)<1e-5));
-            const snapshots=[];
+            assert(initial.globalInstances===initial.spatialInstances&&initial.spatialCells>1&&initial.spatialBatches>26);
+            const snapshots=[],comparisons=[];
             for(const dir of [1,-1]){
               if(dir<0){await page.click('#reverse');await page.waitForFunction(()=>window.streetLab.dir===-1);}
               for(const value of [0,270,490,730,990]){
@@ -70,9 +72,25 @@ jobs:
                 await page.waitForFunction(({value,L})=>Math.abs(window.streetLab.s-value*L/1000)<.01,{value,L:initial.length});
                 const a=await page.evaluate(()=>window.streetLab);assert(Math.abs(a.carHeight-a.roadHeight-.015)<.15);
                 snapshots.push(a);
+                await page.selectOption('#batchMode','global');
+                await page.waitForFunction(()=>window.streetLab.batchMode==='global');
+                const global=await page.evaluate(()=>window.streetLab);
+                const g=PNG.sync.read(await page.locator('#stage').screenshot());
+                await page.selectOption('#batchMode','chunked');
+                await page.waitForFunction(()=>window.streetLab.batchMode==='chunked');
+                const spatial=await page.evaluate(()=>window.streetLab);
+                const b=PNG.sync.read(await page.locator('#stage').screenshot());
+                assert.equal(g.data.length,b.data.length);let changed=0;
+                for(let j=0;j<g.data.length;j+=4){if(Math.abs(g.data[j]-b.data[j])+Math.abs(g.data[j+1]-b.data[j+1])+Math.abs(g.data[j+2]-b.data[j+2])>24)changed++;}
+                const pixelFraction=changed/(g.width*g.height);
+                assert(pixelFraction<.02,JSON.stringify({dir,value,pixelFraction}));
+                comparisons.push({dir,value,globalTriangles:global.triangles,spatialTriangles:spatial.triangles,globalCalls:global.drawCalls,spatialCalls:spatial.drawCalls,pixelFraction});
                 if(value!==990)await page.locator('#stage').screenshot({path:'/tmp/street-lab/site/'+dir+'-'+value+'.png'});
               }
             }
+            const totals=comparisons.reduce((a,b)=>({globalTriangles:a.globalTriangles+b.globalTriangles,spatialTriangles:a.spatialTriangles+b.spatialTriangles,globalCalls:a.globalCalls+b.globalCalls,spatialCalls:a.spatialCalls+b.spatialCalls}),{globalTriangles:0,spatialTriangles:0,globalCalls:0,spatialCalls:0});
+            assert(totals.spatialTriangles<totals.globalTriangles,JSON.stringify(totals));
+            console.log('STREET_BATCH_COMPARISON',JSON.stringify({totals,comparisons}));
             await page.check('#night');await page.waitForFunction(()=>window.streetLab.night);
             await page.locator('#stage').screenshot({path:'/tmp/street-lab/site/night.png'});
             await page.selectOption('#camera','overview');await page.waitForFunction(()=>window.streetLab.camera==='overview');await page.locator('#stage').screenshot({path:'/tmp/street-lab/site/overview.png'});
@@ -80,7 +98,7 @@ jobs:
             await page.click('#play');await page.waitForFunction(()=>window.streetLab.s>1);
             await page.click('#play');await page.waitForFunction(()=>!window.streetLab.playing);
             assert.equal(errors.length,0,errors.join(';'));
-            fs.writeFileSync('/tmp/street-lab/site/validation.json',JSON.stringify({initial,geometry,snapshots},null,2));
+            fs.writeFileSync('/tmp/street-lab/site/validation.json',JSON.stringify({initial,geometry,snapshots,comparisons,totals},null,2));
             console.log('STREET_ROUTE_PASS',JSON.stringify({initial,geometry,snapshotCount:snapshots.length}));
           }finally{await browser.close();}
           EOF
