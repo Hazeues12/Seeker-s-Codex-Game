@@ -67,7 +67,7 @@ export async function makeGpu(iterations=ITERATIONS){
  const bind=(pipe,bs)=>device.createBindGroup({layout:pipe.getBindGroupLayout(0),entries:bs.map((buffer,binding)=>({binding,resource:{buffer}}))});
  const vb=field.map(f=>bind(vp,[vel,f,adv,params])),db=bind(dp,[adv,div]),jb=[bind(jp,[div,p[0],p[1]]),bind(jp,[div,p[1],p[0]])],pb=bind(pp,[adv,p[iterations%2],vel]),fb=field.map((f,i)=>bind(fp,[vel,f,field[1-i],params]));
  let current=0,step=0;
- return {reset(){const e=device.createCommandEncoder();for(const b of [vel,adv,...field,div,...p])e.clearBuffer(b);device.queue.submit([e.finish()]);current=0;step=0;},
+ return {device,get fieldBuffer(){return field[current];},get stepCount(){return step;},reset(){const e=device.createCommandEncoder();for(const b of [vel,adv,...field,div,...p])e.clearBuffer(b);device.queue.submit([e.finish()]);current=0;step=0;},
  advance(){device.queue.writeBuffer(params,0,new Uint32Array([step,0,0,0]));const e=device.createCommandEncoder();for(const b of p)e.clearBuffer(b);function run(pipe,b){const pass=e.beginComputePass();pass.setPipeline(pipe);pass.setBindGroup(0,b);pass.dispatchWorkgroups(C/64);pass.end();}run(vp,vb[current]);run(dp,db);for(let k=0;k<iterations;k++)run(jp,jb[k%2]);run(pp,pb);run(fp,fb[current]);device.queue.submit([e.finish()]);current=1-current;step++;},
  async read(){const e=device.createCommandEncoder();e.copyBufferToBuffer(vel,0,read,0,C*16);e.copyBufferToBuffer(field[current],0,read,C*16,C*8);device.queue.submit([e.finish()]);await read.mapAsync(GPUMapMode.READ);const bytes=read.getMappedRange().slice(0);read.unmap();return {vel:new Float32Array(bytes,0,C*4),field:new Float32Array(bytes,C*16,C*2),step};},
  dispose(){all.forEach(b=>b.destroy());device.destroy();}};
