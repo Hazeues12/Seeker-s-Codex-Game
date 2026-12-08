@@ -14,7 +14,7 @@ concurrency:
 jobs:
   still:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Install Blender
@@ -23,6 +23,14 @@ jobs:
           sudo apt-get install -y blender python3-numpy
       - name: Render staged stills only
         run: blender -b --python-exit-code 1 --python visual_lab/cinematic/rain_alley.py
+      - name: Install official portable Blender for denoising comparison
+        run: |
+          curl --fail --location --retry 2 https://download.blender.org/release/Blender4.2/blender-4.2.23-linux-x64.tar.xz -o /tmp/blender-lts.tar.xz
+          mkdir -p /tmp/blender-lts
+          tar -xJf /tmp/blender-lts.tar.xz --strip-components=1 -C /tmp/blender-lts
+          /tmp/blender-lts/blender --version
+      - name: Compare matched raw and denoised stills
+        run: /tmp/blender-lts/blender -b visual_lab/output/rain_alley/rain_alley.blend --python-exit-code 1 --python visual_lab/cinematic/denoise_compare.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
