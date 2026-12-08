@@ -32,6 +32,8 @@ jobs:
         run: blender -b --python-exit-code 1 --python visual_lab/clothing_study.py
       - name: Rig and deformation validation
         run: blender -b --python-exit-code 1 --python visual_lab/rig_study.py
+      - name: Locomotion and anime timing study
+        run: blender -b --python-exit-code 1 --python visual_lab/locomotion_study.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
