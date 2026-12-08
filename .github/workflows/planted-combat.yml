@@ -1,0 +1,38 @@
+name: Planted Combat Lab
+on:
+  push:
+    branches: [anime-blender-lab]
+    paths:
+      - 'research/visual-production/experiments/planted_combat/**'
+      - '.github/workflows/planted-combat.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  pose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: blender-benchmark
+          run-id: 47985114757
+          github-token: ${{ github.token }}
+          path: /tmp/character-source
+      - name: Install Blender
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y blender python3-numpy
+          blender --version
+          test -f /tmp/character-source/combat/rin_combat.blend
+      - name: Bake planted stance and validate foot contact
+        run: blender -b --python-exit-code 1 --python research/visual-production/experiments/planted_combat/refine.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: planted-combat-study
+          path: /tmp/planted-output/
+          if-no-files-found: warn
+          retention-days: 14
