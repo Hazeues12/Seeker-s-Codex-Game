@@ -1,0 +1,77 @@
+name: Anime Ink Study
+on:
+  push:
+    branches: [anime-blender-lab]
+    paths:
+      - 'research/visual-production/experiments/ink_study/**'
+      - '.github/workflows/ink-study.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  study:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: planted-combat-study
+          run-id: 48021904271
+          github-token: ${{ github.token }}
+          path: /tmp/planted-source
+      - name: Package pinned Three.js renderer
+        run: |
+          npm install --prefix /tmp/ink-lab --no-audit --no-fund three@0.180.0 playwright@1.56.1 pngjs@7.0.0
+          /tmp/ink-lab/node_modules/.bin/playwright install --with-deps chromium
+          mkdir -p /tmp/ink-lab/site/{assets,vendor/three/examples}
+          cp research/visual-production/experiments/ink_study/index.html /tmp/ink-lab/site/
+          cp /tmp/planted-source/Sword_Slash_Planted.glb /tmp/ink-lab/site/assets/planted.glb
+          cp -r /tmp/ink-lab/node_modules/three/build /tmp/ink-lab/node_modules/three/LICENSE /tmp/ink-lab/site/vendor/three/
+          cp -r /tmp/ink-lab/node_modules/three/examples/jsm /tmp/ink-lab/site/vendor/three/examples/
+      - name: Compare body and portrait rendering
+        run: |
+          python3 -m http.server 8765 --directory /tmp/ink-lab/site >/tmp/ink-http.log 2>&1 &
+          cat > /tmp/ink-lab/test.mjs <<'EOF'
+          import {chromium} from 'playwright';
+          import {PNG} from 'pngjs';
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const browser=await chromium.launch({headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+          try{
+            const page=await browser.newPage({viewport:{width:844,height:520},deviceScaleFactor:1});
+            const errors=[];page.on('pageerror',e=>errors.push(String(e)));page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
+            await page.goto('http://localhost:8765/');
+            await page.waitForFunction(()=>window.inkLab?.ready||window.inkLab?.error,{},{timeout:60000});
+            const initial=await page.evaluate(()=>window.inkLab);assert(initial.ready,JSON.stringify(initial));assert(initial.skinned.every(n=>n>0)&&initial.clips.every(n=>n==='Sword_Slash_Planted'));
+            const capture=async name=>PNG.sync.read(await page.locator('#stage').screenshot({path:'/tmp/ink-lab/site/'+name+'.png'}));
+            const setInk=async n=>{await page.locator('#ink').evaluate((e,v)=>{e.value=v;e.dispatchEvent(new Event('input'));},n);await page.waitForFunction(n=>window.inkLab.ink===n,n);};
+            const results=[];
+            for(const view of ['body','portrait']){
+              await page.selectOption('#view',view);await page.waitForFunction(v=>window.inkLab.view===v,view);
+              await setInk(0);const plain=await capture(view+'-no-ink');const before=await page.evaluate(()=>window.inkLab);
+              await setInk(1.5);const ink=await capture(view+'-ink');const after=await page.evaluate(()=>window.inkLab);
+              assert.equal(plain.data.length,ink.data.length);let left=0,right=0;
+              for(let y=0;y<plain.height;y++)for(let x=0;x<plain.width;x++){const i=(y*plain.width+x)*4;let d=0;for(let k=0;k<3;k++)d+=Math.abs(plain.data[i+k]-ink.data[i+k]);if(d>24){if(x<plain.width/2)left++;else right++;}}
+              assert(right>20&&left<right*.15,JSON.stringify({view,left,right}));results.push({view,left,right,before,after});
+            }
+            await page.selectOption('#view','body');
+            await page.locator('#frame').evaluate(e=>{e.value=26;e.dispatchEvent(new Event('input'));});
+            await page.waitForFunction(()=>Math.abs(window.inkLab.time-26/48)<.001&&!window.inkLab.playing);
+            await capture('impact');
+            await page.setViewportSize({width:390,height:844});await page.selectOption('#view','portrait');await page.waitForFunction(()=>window.inkLab.view==='portrait');
+            await page.locator('#frame').evaluate(e=>{e.value=0;e.dispatchEvent(new Event('input'));});await page.waitForFunction(()=>window.inkLab.time===0);await capture('mobile-portrait');
+            assert.equal(errors.length,0,errors.join(';'));
+            fs.writeFileSync('/tmp/ink-lab/site/validation.json',JSON.stringify({initial,results},null,2));
+            console.log('ANIME_INK_PASS',JSON.stringify({initial,results}));
+          }finally{await browser.close();}
+          EOF
+          node /tmp/ink-lab/test.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: anime-ink-study
+          path: /tmp/ink-lab/site/
+          if-no-files-found: error
+          retention-days: 14
