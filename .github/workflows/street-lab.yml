@@ -63,7 +63,7 @@ jobs:
             assert(initial.ready,JSON.stringify(initial));assert(initial.buildings>41&&initial.signs===8&&initial.facadeInstances===26&&initial.trees>0&&initial.landmarks===4);
             const geometry=await page.evaluate(()=>{const {street,districts,signs}=window.streetRoute;let maxGrade=0,maxHeightError=0;for(let i=0;i<1000;i++){const s=street.length*i/1000,f=street.at(s,1.8);maxGrade=Math.max(maxGrade,Math.abs(f.grade));maxHeightError=Math.max(maxHeightError,Math.abs(street.roadHeight(f.position[0],f.position[2])-f.position[1]));}return{length:street.length,maxGrade,maxHeightError,leadDistances:signs.map(a=>((a.landmark-a.lead)*a.direction+street.length)%street.length)}});
             assert(geometry.maxHeightError<.15,JSON.stringify(geometry));assert(geometry.leadDistances.every(x=>Math.abs(x-100/3)<1e-5));
-            assert(initial.globalInstances===initial.spatialInstances&&initial.spatialCells>1&&initial.spatialBatches>26);
+            assert(initial.globalInstances===initial.spatialInstances&&initial.spatialCells>1&&initial.spatialBatches>26&&initial.batchMode==='visible'&&initial.visibleBuildings>0&&initial.visibleBuildings<=initial.buildings);
             const snapshots=[],comparisons=[];
             for(const dir of [1,-1]){
               if(dir<0){await page.click('#reverse');await page.waitForFunction(()=>window.streetLab.dir===-1);}
@@ -84,12 +84,21 @@ jobs:
                 for(let j=0;j<g.data.length;j+=4){if(Math.abs(g.data[j]-b.data[j])+Math.abs(g.data[j+1]-b.data[j+1])+Math.abs(g.data[j+2]-b.data[j+2])>24)changed++;}
                 const pixelFraction=changed/(g.width*g.height);
                 assert(pixelFraction<.02,JSON.stringify({dir,value,pixelFraction}));
-                comparisons.push({dir,value,globalTriangles:global.triangles,spatialTriangles:spatial.triangles,globalCalls:global.drawCalls,spatialCalls:spatial.drawCalls,pixelFraction});
+                await page.selectOption('#batchMode','visible');
+                await page.waitForFunction(()=>window.streetLab.batchMode==='visible');
+                const visible=await page.evaluate(()=>window.streetLab);
+                const v=PNG.sync.read(await page.locator('#stage').screenshot());
+                assert.equal(g.data.length,v.data.length);let visibleChanged=0;
+                for(let j=0;j<g.data.length;j+=4){if(Math.abs(g.data[j]-v.data[j])+Math.abs(g.data[j+1]-v.data[j+1])+Math.abs(g.data[j+2]-v.data[j+2])>24)visibleChanged++;}
+                const visiblePixelFraction=visibleChanged/(g.width*g.height);
+                assert(visiblePixelFraction<.02,JSON.stringify({dir,value,visiblePixelFraction}));
+                assert(visible.visibleBuildings<=visible.buildings&&visible.visibleBuildings>0);
+                comparisons.push({dir,value,globalTriangles:global.triangles,spatialTriangles:spatial.triangles,visibleTriangles:visible.triangles,globalCalls:global.drawCalls,spatialCalls:spatial.drawCalls,visibleCalls:visible.drawCalls,visibleBuildings:visible.visibleBuildings,pixelFraction,visiblePixelFraction});
                 if(value!==990)await page.locator('#stage').screenshot({path:'/tmp/street-lab/site/'+dir+'-'+value+'.png'});
               }
             }
-            const totals=comparisons.reduce((a,b)=>({globalTriangles:a.globalTriangles+b.globalTriangles,spatialTriangles:a.spatialTriangles+b.spatialTriangles,globalCalls:a.globalCalls+b.globalCalls,spatialCalls:a.spatialCalls+b.spatialCalls}),{globalTriangles:0,spatialTriangles:0,globalCalls:0,spatialCalls:0});
-            assert(totals.spatialTriangles<totals.globalTriangles,JSON.stringify(totals));
+            const totals=comparisons.reduce((a,b)=>({globalTriangles:a.globalTriangles+b.globalTriangles,spatialTriangles:a.spatialTriangles+b.spatialTriangles,globalCalls:a.globalCalls+b.globalCalls,spatialCalls:a.spatialCalls+b.spatialCalls,visibleTriangles:a.visibleTriangles+b.visibleTriangles,visibleCalls:a.visibleCalls+b.visibleCalls}),{globalTriangles:0,spatialTriangles:0,globalCalls:0,spatialCalls:0,visibleTriangles:0,visibleCalls:0});
+            assert(totals.spatialTriangles<totals.globalTriangles&&totals.visibleTriangles<totals.globalTriangles&&totals.visibleCalls<=totals.spatialCalls,JSON.stringify(totals));
             console.log('STREET_BATCH_COMPARISON',JSON.stringify({totals,comparisons}));
             await page.check('#night');await page.waitForFunction(()=>window.streetLab.night);
             await page.locator('#stage').screenshot({path:'/tmp/street-lab/site/night.png'});
