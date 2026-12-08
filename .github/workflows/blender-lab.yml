@@ -28,6 +28,8 @@ jobs:
         run: blender -b --python-exit-code 1 --python visual_lab/facial_motion.py
       - name: Full body proportion study
         run: blender -b --python-exit-code 1 --python visual_lab/body_study.py
+      - name: Layered clothing and equipment study
+        run: blender -b --python-exit-code 1 --python visual_lab/clothing_study.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
