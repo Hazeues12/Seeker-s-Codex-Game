@@ -24,6 +24,8 @@ jobs:
         run: blender -b --python-exit-code 1 --python visual_lab/blender_smoke.py
       - name: Build Rin head study
         run: blender -b --python-exit-code 1 --python visual_lab/rin_geometry_v08.py
+      - name: Facial animation and morph export validation
+        run: blender -b --python-exit-code 1 --python visual_lab/facial_motion.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
