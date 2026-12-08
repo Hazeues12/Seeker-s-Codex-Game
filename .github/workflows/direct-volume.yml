@@ -38,7 +38,8 @@ jobs:
             const errors=[];page.on('pageerror',e=>errors.push(String(e)));page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
             await page.goto('http://localhost:8765/direct_volume/');
             await page.waitForFunction(()=>window.directLab?.ready||window.directLab?.error,{},{timeout:60000});
-            assert((await page.evaluate(()=>window.directLab)).ready);
+            const initial=await page.evaluate(()=>window.directLab);
+            assert(initial.ready,JSON.stringify({initial,errors}));
             const capture=async name=>PNG.sync.read(await page.locator('#view').screenshot({path:'/tmp/direct-lab/site/'+name+'.png'}));
             const base=await capture('empty');
             await page.evaluate(()=>window.directAdvance(1));
@@ -60,14 +61,16 @@ jobs:
             assert(orbitDifference.changed>50);
             const info=await page.evaluate(()=>window.directLab);
             assert.equal(info.fieldReadbacks,0);assert.equal(info.fieldBuffersBound,2);assert.equal(info.validationErrors,0);
-            await page.click('#reset');await page.waitForFunction(()=>window.directLab.step===0);
+            await page.locator('#orbit').evaluate(e=>{e.value=24;e.dispatchEvent(new Event('input'));});
+            await page.selectOption('#quality','48');
+            await page.click('#reset');await page.waitForFunction(()=>window.directLab.step===0&&window.directLab.angle===24&&window.directLab.quality===48);
             const reset=await capture('reset');assert.equal(difference(base,reset).changed,0);
             await page.click('#play');await page.waitForFunction(()=>window.directLab.step>=3);
             await page.click('#play');await page.waitForFunction(()=>!window.directLab.playing);
             assert.equal(errors.length,0,errors.join(';'));
             fs.writeFileSync('/tmp/direct-lab/site/validation.json',JSON.stringify({info,pixels,modes,orbitDifference},null,2));
             console.log('DIRECT_VOLUME_PASS',JSON.stringify({info,pixels,modes,orbitDifference}));
-          }finally{await browser.close();}
+          }catch(e){console.error('DIRECT_VOLUME_FAILURE',String(e));throw e;}finally{await browser.close();}
           EOF
           node /tmp/direct-lab/test.mjs
       - uses: actions/upload-artifact@v4
