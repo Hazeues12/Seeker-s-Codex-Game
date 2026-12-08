@@ -70,3 +70,8 @@ From the supplied five screenshots: specify mood and Blender-only constraint; de
 
 ## Next priorities
 Inspect V0.20 still and compare with V0.19; finish landscape regression; improve geometry before expensive character animation; explore rain splashes and dynamic ripples only after still acceptance; profile actual phone; keep source and review notes versioned.
+
+## V0.22 verified follow-up
+- Run 47984843048, artifact 16134162359: revised rainy still passed. Actual V0.19 and V0.20 images inspected: V0.20 has less noise, narrower composition, more varied light, subtle rain and visible puddles; remaining grain, sharp puddle boundaries, repetitive facade modules and plain terminating building. Not artistically approved. Do not animate yet.
+- Run 47985114757, artifact 16133374509: landscape regression passed including resumed time, density, dusk and wind. Logged paused snapshot: 9,600 blades, 90 trees, 5 draw calls, 156,472 triangles. Software WebGL, no physical phone FPS claim.
+- Research: Blender 4.2 LTS includes OpenImageDenoise 2.3 (https://www.blender.org/download/releases/4-2/); official portable Linux installation https://docs.blender.org/manual/en/4.2/getting_started/installing/linux.html. Test official pinned 4.2.23 separately from known working distro build. Same saved scene, camera, seed and fixed 64 samples, raw versus OIDN. Compare detail retention (rain, brick edges, reflections) before enabling denoising in production. Comparison committed, not verified yet. No downloaded art assets; Blender software archive is an installation dependency.
