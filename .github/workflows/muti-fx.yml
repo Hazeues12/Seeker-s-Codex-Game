@@ -27,6 +27,7 @@ jobs:
           python3 -m http.server 8765 --directory /tmp/fx-lab/site >/tmp/fx-http.log 2>&1 &
           cat > /tmp/fx-lab/test.mjs <<'EOF'
           import {spells,evaluate} from './site/timeline.mjs';
+          import {renderTrack,wav} from './site/sound.mjs';
           import assert from 'node:assert/strict';
           import {chromium} from 'playwright';
           import fs from 'node:fs';
@@ -36,6 +37,14 @@ jobs:
             const t=i*s.end/120,a=evaluate(s.id,t);evaluate(s.id,s.end-t);
             assert.deepEqual(a,evaluate(s.id,t));check(a);
             assert(a.balls.length<=160&&a.shards.length<=24&&a.rings.length<=4);samples++;
+          }
+          const audio=[];
+          for(const s of spells){
+            const a=renderTrack(s.id),b=renderTrack(s.id);assert.equal(a.L.length,Math.round(s.end*a.sr));assert.equal(a.R.length,a.L.length);
+            assert.deepEqual(a.cues,evaluate(s.id,0).cues);assert.deepEqual(a.L,b.L);assert.deepEqual(a.R,b.R);
+            let peak=0;for(let i=0;i<a.L.length;i++){assert(Number.isFinite(a.L[i])&&Number.isFinite(a.R[i]));peak=Math.max(peak,Math.abs(a.L[i]),Math.abs(a.R[i]));}
+            assert(peak>.1&&peak<.75);
+            fs.writeFileSync('/tmp/fx-lab/site/'+s.id+'.wav',wav(a));audio.push({id:s.id,seconds:a.seconds,peak});
           }
           const browser=await chromium.launch({headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
           try{
@@ -49,15 +58,23 @@ jobs:
               await page.selectOption('#spell',s.id);
               const t=(s.release+s.hit)/2;
               await page.locator('#time').evaluate((e,v)=>{e.value=v;e.dispatchEvent(new Event('input'));},Math.round(t/s.end*1000));
-              await page.waitForFunction(id=>window.fxLab.id===id&&!window.fxLab.playing,s.id);
+              await page.waitForFunction(({id,t})=>window.fxLab.id===id&&!window.fxLab.playing&&Math.abs(window.fxLab.t-t)<.006,{id:s.id,t});
               const info=await page.evaluate(()=>window.fxLab);
               assert(info.drawCalls>0&&info.triangles>0&&info.balls+info.shards+info.rings+info.trailVertices>0,JSON.stringify(info));
+              if(['ice','blade','earth'].includes(s.id))assert(info.shards>0,JSON.stringify(info));
+              if(s.id==='lightning')assert(info.trailVertices>0);
               results.push(info);
               await page.screenshot({path:'/tmp/fx-lab/site/'+s.id+'.png'});
             }
+            await page.click('#sound');
+            await page.waitForFunction(()=>window.fxLab.audioEnabled);
+            await page.click('#play');await page.waitForFunction(()=>window.fxLab.audioRunning);
+            await page.selectOption('#speed','.25');await page.waitForFunction(()=>window.fxLab.audioRunning);
+            await page.click('#play');await page.waitForFunction(()=>!window.fxLab.audioRunning&&!window.fxLab.playing);
+            await page.click('#sound');await page.waitForFunction(()=>!window.fxLab.audioEnabled);
             assert.equal(errors.length,0,errors.join(';'));
-            fs.writeFileSync('/tmp/fx-lab/site/validation.json',JSON.stringify({samples,results},null,2));
-            console.log('MUTI_FX_PASS',samples,JSON.stringify(results));
+            fs.writeFileSync('/tmp/fx-lab/site/validation.json',JSON.stringify({samples,results,audio},null,2));
+            console.log('MUTI_FX_PASS',samples,JSON.stringify({results,audio}));
           }finally{await browser.close();}
           EOF
           node /tmp/fx-lab/test.mjs
