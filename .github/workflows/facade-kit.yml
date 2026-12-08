@@ -4,6 +4,7 @@ on:
     branches: [anime-blender-lab]
     paths:
       - 'research/visual-production/experiments/chun_facade_kit.py'
+      - 'research/visual-production/experiments/optimize_facades.py'
       - '.github/workflows/facade-kit.yml'
   workflow_dispatch:
 permissions:
@@ -20,6 +21,8 @@ jobs:
           sudo apt-get install -y blender python3-numpy
       - name: Build architecture kit and comparison
         run: blender -b --python-exit-code 1 --python research/visual-production/experiments/chun_facade_kit.py
+      - name: Batch static geometry and compare GLB statistics
+        run: blender -b --python-exit-code 1 --python research/visual-production/experiments/optimize_facades.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
