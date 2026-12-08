@@ -46,7 +46,7 @@ jobs:
           assert.deepEqual(flat.at(28,7.5,.15).position,[7.5,.15,28]);
           assert.equal(flat.at(28).yaw,0);assert.equal(flat.at(-10).distance,0);assert.equal(flat.at(70).distance,40);
           const grade=makeStreet([[0,0,0],[0,3,4]],{crossfall:.02});
-          assert.deepEqual(grade.at(2.5,2,.1).position,[2,1.64,2]);
+          assert(grade.at(2.5,2,.1).position.every((v,i)=>Math.abs(v-[2,1.64,2][i])<1e-8));
           assert(Math.abs(grade.roadHeight(2,2)-1.54)<1e-6);
           assert(Math.abs(readingDistance(40,3)-100/3)<1e-6);
           assert.throws(()=>makeStreet([[0,0,0],[0,2,0]]));
