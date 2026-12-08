@@ -1,0 +1,38 @@
+name: Anime Hair Silhouette Lab
+on:
+  push:
+    branches: [anime-blender-lab]
+    paths:
+      - 'research/visual-production/experiments/hair_silhouette/**'
+      - '.github/workflows/hair-silhouette.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  hair:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: planted-combat-study
+          run-id: 48021904271
+          github-token: ${{ github.token }}
+          path: /tmp/planted-source
+      - name: Install Blender
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y blender python3-numpy
+          blender --version
+          test -f /tmp/planted-source/rin_planted.blend
+      - name: Compare original and revised hair
+        run: blender -b --python-exit-code 1 --python research/visual-production/experiments/hair_silhouette/refine.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: anime-hair-silhouette
+          path: /tmp/hair-output/
+          if-no-files-found: warn
+          retention-days: 14
