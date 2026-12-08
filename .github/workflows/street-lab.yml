@@ -59,7 +59,7 @@ jobs:
             await page.goto('http://localhost:8765/');
             await page.waitForFunction(()=>window.streetLab?.ready||window.streetLab?.error,{},{timeout:60000});
             const initial=await page.evaluate(()=>window.streetLab);
-            assert(initial.ready,JSON.stringify(initial));assert(initial.buildings>=20&&initial.signs===8);
+            assert(initial.ready,JSON.stringify(initial));assert(initial.buildings>41&&initial.signs===8&&initial.facadeInstances===26&&initial.trees>0&&initial.landmarks===4);
             const geometry=await page.evaluate(()=>{const {street,districts,signs}=window.streetRoute;let maxGrade=0,maxHeightError=0;for(let i=0;i<1000;i++){const s=street.length*i/1000,f=street.at(s,1.8);maxGrade=Math.max(maxGrade,Math.abs(f.grade));maxHeightError=Math.max(maxHeightError,Math.abs(street.roadHeight(f.position[0],f.position[2])-f.position[1]));}return{length:street.length,maxGrade,maxHeightError,leadDistances:signs.map(a=>((a.landmark-a.lead)*a.direction+street.length)%street.length)}});
             assert(geometry.maxHeightError<.15,JSON.stringify(geometry));assert(geometry.leadDistances.every(x=>Math.abs(x-100/3)<1e-5));
             const snapshots=[];
@@ -70,7 +70,7 @@ jobs:
                 await page.waitForFunction(({value,L})=>Math.abs(window.streetLab.s-value*L/1000)<.01,{value,L:initial.length});
                 const a=await page.evaluate(()=>window.streetLab);assert(Math.abs(a.carHeight-a.roadHeight-.015)<.15);
                 snapshots.push(a);
-                if(value===270||value===730)await page.locator('#stage').screenshot({path:'/tmp/street-lab/site/'+dir+'-'+value+'.png'});
+                if(value!==990)await page.locator('#stage').screenshot({path:'/tmp/street-lab/site/'+dir+'-'+value+'.png'});
               }
             }
             await page.check('#night');await page.waitForFunction(()=>window.streetLab.night);
