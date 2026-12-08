@@ -88,7 +88,7 @@ jobs:
             const t=await page.evaluate(()=>window.landscape.time);
             await page.waitForTimeout(250);
             land=await page.evaluate(()=>window.landscape);assert.equal(land.time,t);
-            await page.click('#reset');await page.click('#pause');await page.waitForFunction(()=>window.landscape.time>t);
+            await page.click('#reset');await page.click('#pause');await page.waitForFunction(previous=>window.landscape.time>previous,t);
             await page.screenshot({path:'visual_lab/output/three/landscape-preview.png'});
             assert.equal(errors.length,0,errors.join(';'));assert.equal(graphicsErrors.length,0,graphicsErrors.join(';'));
             fs.writeFileSync('visual_lab/output/three/landscape-validation.json',JSON.stringify(land,null,2));
