@@ -1,0 +1,72 @@
+---
+name: young-blood-visual-production
+description: Use when building or refining Young Blood anime-style characters, environments, Blender scenes, Three.js rendering, visual effects or animations. Retain evidence from experiments and do not confuse build success with artistic approval.
+---
+# Young Blood visual production playbook
+
+## Scope
+Experimental visual R&D only. Preserve production game and established Seeker's Codex canon. User-supplied concept/reference art guides appearance, not unapproved lore changes. Aim for intentional anime presentation (Naruto Storm and Dragon Ball FighterZ are quality references, not asset sources). Do not represent procedural blockouts as finished art. Use original assets and free/open-source tools where practical; report infrastructure limits.
+
+## Required iteration cycle
+1. State the visual target, framing, mood, reference and runtime target (Blender still, browser or native).
+2. Study relevant official documentation and named tutorials; record URLs and distinguish read descriptions from watched demonstrations.
+3. Build composition and silhouettes first; render clay/blockout.
+4. Set palette and material separation; render a color pass.
+5. Add procedural texture, surface detail and wetness where relevant.
+6. Establish focal lighting and readable shadows; then add fog, particles and finish.
+7. Render a still at fixed camera/exposure. Compare against previous iteration and approved reference. Inspect actual output, not just successful process status.
+8. Record specific defects and hypotheses; change limited variables where practical. Save comparison images and source revision.
+9. Do not start long video renders until the still is reviewed and approved. For character motion, approve key poses before longer sequences.
+10. Port to real-time with portable geometry/UVs/textures and engine-specific shaders. Test independently; do not assume Blender nodes export to GLB.
+
+## Evidence and acceptance
+Every experiment records: source commit, run ID, tool version, artifact link, render settings, tests and visual review, known defects, proposed next correction. Separate statuses:
+- Written: code exists, not run.
+- Build verified: process and outputs checked.
+- Export verified: actual GLB structure checked.
+- Browser verified: real rendered browser test (identify software WebGL versus hardware).
+- Visual review: human/model inspected actual output; identify defects.
+- Approved: user explicitly accepts visual quality. Never imply automatically.
+- Device verified: actual target device tested, not merely mobile viewport emulation.
+
+Review stills for composition, silhouette/anatomy, color/value hierarchy, texture scale, lighting focal points, depth, clutter, visual coherence, and noise. Use 0–3 per criterion only after inspection (0 unacceptable, 1 weak, 2 promising, 3 meets target); uninspected = not rated. Scores are diagnostic, not automatic approval.
+
+## Technical lessons from builds
+| Evidence | Lesson | Reuse |
+|---|---|---|
+| Runs 47943232618, 47950891552, 47951375124 | Ubuntu Blender 4.0.2 needed python3-numpy for GLB; build lacked OpenImageDenoiser | Install Blender+NumPy; smoke-test bpy and numpy; explicitly disable unavailable denoiser; use adaptive sampling and inspect noise |
+| Run 47952328969 | Two-tone materials and custom facial normals rendered | Compare same angles; geometry remains a separate art problem |
+| Run 47956241784 | Facial morph targets and animation weights exported | Inspect morph channels and actual expressions; surface eyes are not complete eyelid topology |
+| Run 47958997300 | 21 bones, 75 weighted meshes, one skin and animation | Normalize weights; inspect joint distortion; procedural weights do not replace artist refinement |
+| Run 47978222044 | Run_Held animation exported STEP; later GLBs included earlier actions | Verify action names and interpolation; deliberately isolate or bundle clips |
+| Run 47978692992 | Sword animation and sampled blade positions exported | Bind weapon to hand; derive trail from actual blade movement; timing metadata alone is not runtime hit-stop |
+| Run 47982890214 | Three.js r180 software-backed Chromium test passed: 80 calls, 23,762 triangles, 30 trail vertices | Pin dependencies, package local imports, test controls and actual draws, report target device untested |
+| Run 47983759999 | Landscape reached pause/resume check then test threw ReferenceError: t is not defined | Browser callbacks cannot close over Node variables: pass explicit argument; do not label this a shader failure |
+| Run 47984173037 | Five rain-alley stills and editable Blender scene generated | First review: excessive noise, repeating buildings, conspicuous rain, uniform windows; refine before video |
+| Commit 4a6be72cd353684eec8e813b4b971b4cc0ec04f5 | Revised alley: lower fog, more samples, fine rain, darker lighting, mixed windows and puddles | Pending verification: do not claim visual improvement until compared |
+
+## Three.js runtime rules
+- Use GLTFLoader, AnimationMixer and OrbitControls from the same pinned revision; no mixed CDN versions.
+- Use InstancedMesh for repeated vegetation/props. Partition large environments into spatial chunks before disabling culling; account for wind displacement in bounds.
+- Cap device pixel ratio and pixel budget (prototype 1.5x, 1.4M pixels); measure FPS/frame time, draw calls and triangles on actual target hardware.
+- Keep shader uniforms animated by elapsed time; no per-blade object updates. Test paused time, resume, density, lighting and shader errors.
+- Build fallback previews for unsupported contexts; distinguish CPU and GPU API tests.
+- GLB is asset interchange, not a promise that Blender custom materials or compositor effects survive.
+- Mobile targets (proposed, not yet measured): aim for stable 30 fps on older phones and 60 fps on capable devices; tune density, shadows, render resolution and LOD from measurements.
+
+## Research links
+- Blender 4.0 Cycles sampling: https://docs.blender.org/manual/en/4.0/render/cycles/render_settings/sampling.html
+- Blender Studio stylized character workflow: https://studio.blender.org/training/stylized-character-workflow/
+- Arc System Works Academy: https://www.arcsystemworks.jp/academy/
+- Three.js InstancedMesh: https://threejs.org/docs/pages/InstancedMesh.html
+- Three.js optimize lots of objects: https://threejs.org/manual/pages/optimize-lots-of-objects.html
+- Three.js responsive rendering: https://threejs.org/manual/pages/responsive.html
+- Three.js toon material: https://threejs.org/docs/pages/MeshToonMaterial.html
+- Playwright evaluation context: https://playwright.dev/docs/evaluating
+- Playwright page API: https://playwright.dev/docs/api/class-page
+
+## User reference workflow
+From the supplied five screenshots: specify mood and Blender-only constraint; develop shapes, colors, procedural textures, wet shading, lights, fog, rain, film look; render one still before video; critique short rain streaks and faded ends; animate after visual acceptance. The example is realistic; the lab adapts the process to anime-style original assets.
+
+## Next priorities
+Inspect V0.20 still and compare with V0.19; finish landscape regression; improve geometry before expensive character animation; explore rain splashes and dynamic ripples only after still acceptance; profile actual phone; keep source and review notes versioned.
