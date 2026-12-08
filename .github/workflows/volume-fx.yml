@@ -1,0 +1,67 @@
+name: Volume FX Lab
+on:
+  push:
+    branches: [anime-blender-lab]
+    paths:
+      - 'research/visual-production/experiments/volume_fx/**'
+      - '.github/workflows/volume-fx.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  volume:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Package pinned Three.js and Chromium
+        run: |
+          npm install --prefix /tmp/volume-lab --no-audit --no-fund three@0.180.0 playwright@1.56.1
+          /tmp/volume-lab/node_modules/.bin/playwright install --with-deps chromium
+          mkdir -p /tmp/volume-lab/site/vendor/three/examples
+          cp research/visual-production/experiments/volume_fx/index.html /tmp/volume-lab/site/
+          cp -r /tmp/volume-lab/node_modules/three/build /tmp/volume-lab/node_modules/three/LICENSE /tmp/volume-lab/site/vendor/three/
+          cp -r /tmp/volume-lab/node_modules/three/examples/jsm /tmp/volume-lab/site/vendor/three/examples/
+      - name: Render three volume modes and test WebGPU capability
+        run: |
+          python3 -m http.server 8765 --directory /tmp/volume-lab/site >/tmp/volume-http.log 2>&1 &
+          cat > /tmp/volume-lab/test.mjs <<'EOF'
+          import {chromium} from 'playwright';
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const browser=await chromium.launch({headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader','--enable-unsafe-webgpu']});
+          try{
+            const page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:2});
+            const errors=[];page.on('pageerror',e=>errors.push(String(e)));page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
+            await page.goto('http://localhost:8765/');
+            await page.waitForFunction(()=>window.volumeLab?.ready||window.volumeLab?.error,{},{timeout:60000});
+            assert((await page.evaluate(()=>window.volumeLab)).ready);
+            await page.locator('#time').evaluate(e=>{e.value=230;e.dispatchEvent(new Event('input'))});
+            const results=[];
+            for(let k=0;k<3;k++){
+              await page.selectOption('#kind',String(k));
+              for(const steps of [24,48,80]){
+                await page.selectOption('#quality',String(steps));
+                await page.waitForFunction(({k,steps})=>window.volumeLab.kind===k&&window.volumeLab.steps===steps&&!window.volumeLab.playing&&Math.abs(window.volumeLab.time-2.3)<.001,{k,steps});
+                const v=await page.evaluate(()=>window.volumeLab);
+                assert(v.drawCalls>=3&&v.triangles>0);results.push(v);
+                if(steps===48)await page.locator('#stage').screenshot({path:'/tmp/volume-lab/site/mode-'+k+'.png'});
+              }
+            }
+            assert.equal(errors.length,0,errors.join(';'));
+            await page.click('#probe');await page.waitForFunction(()=>window.computeProbe.state!=='not-run',{},{timeout:60000});
+            const gpu=await page.evaluate(()=>window.computeProbe);
+            if(gpu.state==='passed'){assert.equal(gpu.cells,32768);assert(gpu.maxError<=1e-5);}else assert(typeof gpu.reason==='string');
+            fs.writeFileSync('/tmp/volume-lab/site/validation.json',JSON.stringify({results,gpu},null,2));
+            console.log('VOLUME_WEBGL_PASS',JSON.stringify(results));
+            console.log('WEBGPU_COMPUTE_RESULT',JSON.stringify(gpu));
+          }finally{await browser.close();}
+          EOF
+          node /tmp/volume-lab/test.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: volume-fx-studio
+          path: /tmp/volume-lab/site/
+          if-no-files-found: error
+          retention-days: 14
