@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Package pinned Three.js and Chromium
         run: |
-          npm install --prefix /tmp/volume-lab --no-audit --no-fund three@0.180.0 playwright@1.56.1
+          npm install --prefix /tmp/volume-lab --no-audit --no-fund three@0.180.0 playwright@1.56.1 pngjs@7.0.0
           /tmp/volume-lab/node_modules/.bin/playwright install --with-deps chromium
           mkdir -p /tmp/volume-lab/site/vendor/three/examples
           cp research/visual-production/experiments/volume_fx/index.html /tmp/volume-lab/site/
@@ -27,6 +27,7 @@ jobs:
           python3 -m http.server 8765 --directory /tmp/volume-lab/site >/tmp/volume-http.log 2>&1 &
           cat > /tmp/volume-lab/test.mjs <<'EOF'
           import {chromium} from 'playwright';
+          import {PNG} from 'pngjs';
           import assert from 'node:assert/strict';
           import fs from 'node:fs';
           const browser=await chromium.launch({headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader','--enable-unsafe-webgpu']});
@@ -48,11 +49,28 @@ jobs:
                 if(steps===48)await page.locator('#stage').screenshot({path:'/tmp/volume-lab/site/mode-'+k+'.png'});
               }
             }
+            await page.selectOption('#quality','48');
+            const comparison=[];
+            for(let k=0;k<3;k++){
+              await page.selectOption('#kind',String(k));
+              const images=[];
+              for(const style of [0,1]){
+                await page.selectOption('#style',String(style));
+                await page.waitForFunction(({k,style})=>window.volumeLab.kind===k&&window.volumeLab.style===style&&window.volumeLab.steps===48&&Math.abs(window.volumeLab.time-2.3)<.001,{k,style});
+                images.push(PNG.sync.read(await page.locator('#stage').screenshot({path:'/tmp/volume-lab/site/compare-'+k+'-'+style+'.png'})));
+              }
+              let changed=0;
+              for(let i=0;i<images[0].data.length;i+=4){
+                if(Math.abs(images[0].data[i]-images[1].data[i])+Math.abs(images[0].data[i+1]-images[1].data[i+1])+Math.abs(images[0].data[i+2]-images[1].data[i+2])>24)changed++;
+              }
+              assert(changed>100,JSON.stringify({k,changed}));comparison.push({kind:k,changedPixels:changed});
+            }
+            console.log('VOLUME_STYLE_COMPARISON',JSON.stringify(comparison));
             assert.equal(errors.length,0,errors.join(';'));
             await page.click('#probe');await page.waitForFunction(()=>window.computeProbe.state!=='not-run',{},{timeout:60000});
             const gpu=await page.evaluate(()=>window.computeProbe);
             if(gpu.state==='passed'){assert.equal(gpu.cells,32768);assert(gpu.maxError<=1e-5);}else assert(typeof gpu.reason==='string');
-            fs.writeFileSync('/tmp/volume-lab/site/validation.json',JSON.stringify({results,gpu},null,2));
+            fs.writeFileSync('/tmp/volume-lab/site/validation.json',JSON.stringify({results,gpu,comparison},null,2));
             console.log('VOLUME_WEBGL_PASS',JSON.stringify(results));
             console.log('WEBGPU_COMPUTE_RESULT',JSON.stringify(gpu));
           }finally{await browser.close();}
