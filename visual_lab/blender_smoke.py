@@ -9,6 +9,8 @@ obj = bpy.context.object
 obj.name = "Shader benchmark sphere"
 mat = bpy.data.materials.new("Ink blue")
 mat.diffuse_color = (0.12, 0.22, 0.42, 1)
+mat.use_nodes = True
+mat.node_tree.nodes.get('Principled BSDF').inputs['Base Color'].default_value = mat.diffuse_color
 obj.data.materials.append(mat)
 for p in obj.data.polygons: p.use_smooth = True
 bpy.ops.object.camera_add(location=(3,-5,2.5))
@@ -19,7 +21,12 @@ scene.camera = cam
 bpy.ops.object.light_add(type='AREA', location=(2,-3,4))
 bpy.context.object.data.energy = 600
 scene.render.engine = 'CYCLES'
-scene.cycles.samples = 16
+scene.cycles.samples = 64
+scene.cycles.device = 'CPU'
+scene.cycles.use_denoising = False
+for layer in scene.view_layers:
+    layer.cycles.use_denoising = False
+scene.render.image_settings.file_format = 'PNG'
 scene.render.resolution_x = 512
 scene.render.resolution_y = 512
 scene.render.resolution_percentage = 100
