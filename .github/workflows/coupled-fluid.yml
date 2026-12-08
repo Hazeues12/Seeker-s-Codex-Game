@@ -1,0 +1,73 @@
+name: Coupled Fluid Lab
+on:
+  push:
+    branches: [anime-blender-lab]
+    paths:
+      - 'research/visual-production/experiments/coupled_fluid/**'
+      - 'research/visual-production/experiments/pressure_fx/projection.mjs'
+      - '.github/workflows/coupled-fluid.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  coupled:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Package experiment and browser tools
+        run: |
+          npm install --prefix /tmp/coupled-lab --no-audit --no-fund playwright@1.56.1
+          /tmp/coupled-lab/node_modules/.bin/playwright install --with-deps chromium
+          mkdir -p /tmp/coupled-lab/site/{coupled_fluid,pressure_fx}
+          cp research/visual-production/experiments/coupled_fluid/* /tmp/coupled-lab/site/coupled_fluid/
+          cp research/visual-production/experiments/pressure_fx/projection.mjs /tmp/coupled-lab/site/pressure_fx/
+      - name: Validate coupled velocity and density transport
+        run: |
+          python3 -m http.server 8765 --directory /tmp/coupled-lab/site >/tmp/coupled-http.log 2>&1 &
+          cat > /tmp/coupled-lab/test.mjs <<'EOF'
+          import {chromium} from 'playwright';
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          import {empty,cpuStep,measure} from './site/coupled_fluid/solver.mjs';
+          let a=empty(),b=empty();
+          for(let i=0;i<12;i++){a=cpuStep(a);b=cpuStep(b);}
+          assert.deepEqual(a.field,b.field);assert.deepEqual(a.vel,b.vel);
+          const cpu=measure(a);assert(cpu.density>0&&cpu.maxSpeed>0&&cpu.divergence<.1);
+          const browser=await chromium.launch({headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader','--enable-unsafe-webgpu']});
+          try{
+            const page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:2});
+            const errors=[];page.on('pageerror',e=>errors.push(String(e)));
+            await page.goto('http://localhost:8765/coupled_fluid/');
+            await page.waitForFunction(()=>window.coupledLab?.ready,{},{timeout:60000});
+            assert.equal((await page.evaluate(()=>window.coupledLab)).backend,'WebGPU');
+            const parity=await page.evaluate(()=>window.compareCoupled(12));
+            assert(parity.fieldError<.003&&parity.velocityError<.003,JSON.stringify(parity));
+            assert(parity.gpu.density>0&&parity.gpu.divergence<.1);
+            for(let i=1;i<=12;i++){
+              await page.click('#advance');
+              await page.waitForFunction(n=>window.coupledLab.step===n&&!window.coupledLab.busy,i*5,{timeout:60000});
+            }
+            const final=await page.evaluate(()=>window.coupledLab);
+            assert(final.density>0&&final.centerY>4&&final.divergence<.1&&final.maxSpeed<100,JSON.stringify(final));
+            for(const mode of ['front','side','velocity']){
+              await page.selectOption('#angle',mode);
+              await page.locator('#view').screenshot({path:'/tmp/coupled-lab/site/'+mode+'.png'});
+            }
+            await page.click('#reset');
+            await page.waitForFunction(()=>window.coupledLab.step===0&&window.coupledLab.density===0);
+            await page.click('#run');await page.waitForFunction(()=>window.coupledLab.step>=3);
+            await page.click('#run');await page.waitForFunction(()=>!window.coupledLab.running);
+            assert.equal(errors.length,0,errors.join(';'));
+            fs.writeFileSync('/tmp/coupled-lab/site/validation.json',JSON.stringify({cpu,parity,final},null,2));
+            console.log('COUPLED_FLUID_PASS',JSON.stringify({cpu,parity,final}));
+          }finally{await browser.close();}
+          EOF
+          node /tmp/coupled-lab/test.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coupled-fluid-studio
+          path: /tmp/coupled-lab/site/
+          if-no-files-found: error
+          retention-days: 14
