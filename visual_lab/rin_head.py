@@ -29,16 +29,16 @@ def ell(name,loc,scale,m):
     o=bpy.context.object; o.name=name; o.scale=scale; o.data.materials.append(m)
     for p in o.data.polygons:p.use_smooth=True
     return o
-rings("Head continuous contour",[(0,.12,.13,0),(.12,.29,.24,-.015),(.32,.43,.32,0),(.57,.48,.36,.02),(.80,.46,.35,.03),(1.0,.32,.27,.04),(1.08,.04,.04,.04)],skin)
+rings("Head continuous contour",[(0,.12,.13,0),(.12,.29,.24,-.015),(.32,.39,.32,0),(.57,.46,.36,.02),(.80,.46,.35,.03),(1.0,.32,.27,.04),(1.08,.04,.04,.04)],skin)
 rings("Mask fitted shell",[(.03,.15,.15,-.015),(.14,.31,.26,-.025),(.32,.445,.34,-.015),(.43,.474,.36,-.015)],mask)
 for s in [-1,1]:
-    ell("Ear", (s*.47,.015,.52),(.09,.08,.15),skin)
-    ell("Eye socket", (s*.20,-.317,.57),(.157,.055,.078),black)
-    ell("Eye white", (s*.20,-.351,.57),(.139,.039,.061),white)
-    ell("Iris", (s*.20,-.387,.57),(.053,.018,.056),green)
-    ell("Pupil", (s*.20,-.401,.57),(.024,.009,.038),black)
-    ell("Catchlight", (s*.20-.015,-.409,.592),(.012,.006,.012),white)
-    ell("Brow", (s*.20,-.35,.675),(.15,.028,.025),hair)
+    ell("Ear", (s*.47,.015,.52),(.065,.065,.115),skin)
+    ell("Eye socket", (s*.20,-.317,.57),(.151,.028,.054),black)
+    ell("Eye white", (s*.20,-.337,.57),(.132,.020,.041),white)
+    ell("Iris", (s*.20,-.355,.57),(.043,.010,.039),green)
+    ell("Pupil", (s*.20,-.364,.57),(.019,.005,.028),black)
+    ell("Catchlight", (s*.20-.015,-.369,.584),(.009,.003,.009),white)
+    ell("Brow", (s*.20,-.34,.644),(.145,.016,.018),hair)
 ell("Hair cap",(0,.08,.87),(.50,.37,.30),hair)
 def lock(name,points,width):
     v=[]; n=12
@@ -51,10 +51,10 @@ def lock(name,points,width):
     return mesh(name,v,f,hair)
 for i in range(12):
     a=i*math.tau/12
-    lock("Crown lock %02d"%i,[(.27*math.cos(a),.08+.23*math.sin(a),.91),(.42*math.cos(a),.10+.32*math.sin(a),1.12),(.60*math.cos(a),.13+.45*math.sin(a),1.20+.12*math.sin(i*2))],.15)
+    lock("Crown lock %02d"%i,[(.27*math.cos(a),.08+.23*math.sin(a),.91),(.42*math.cos(a),.10+.32*math.sin(a),1.12),(.60*math.cos(a),.13+.45*math.sin(a),1.17+.08*math.sin(i*2))],.19)
 for i in range(7):
     x=-.39+i*.13
-    lock("Fringe %02d"%i,[(x*.7,-.19,1.02),(x,-.34,.89),(x-.05,-.40,.72+.04*(i%2))],.115)
+    lock("Fringe %02d"%i,[(x*.7,-.19,1.02),(x,-.34,.89),(x-.05,-.40,.72+.04*(i%2))],.13)
 rings("Headband cloth",[(.72,.48,.365,.02),(.84,.48,.365,.02)],mask)
 bpy.ops.mesh.primitive_cube_add(size=1,location=(0,-.36,.78))
 o=bpy.context.object;o.name="Headband plate";o.scale=(.48,.045,.105);o.data.materials.append(metal)
@@ -64,6 +64,8 @@ cam=bpy.context.object;cam.rotation_euler=(Vector((0,0,.63))-cam.location).to_tr
 scene=bpy.context.scene;scene.camera=cam
 for loc,power,size in [((-3,-4,4),450,3),((3,-2,2),220,2),((0,3,3),500,2)]:
     bpy.ops.object.light_add(type='AREA',location=loc);o=bpy.context.object;o.data.energy=power;o.data.shape='DISK';o.data.size=size;o.rotation_euler=(Vector((0,0,.6))-o.location).to_track_quat('-Z','Y').to_euler()
+scene.world=bpy.data.worlds.new('Studio background');scene.world.use_nodes=True;scene.world.node_tree.nodes.get('Background').inputs[0].default_value=(.13,.16,.21,1)
+cam.data.type='ORTHO';cam.data.ortho_scale=1.8
 scene.render.engine='CYCLES';scene.cycles.device='CPU';scene.cycles.samples=64;scene.cycles.use_denoising=False
 for layer in scene.view_layers:layer.cycles.use_denoising=False
 scene.render.resolution_x=768;scene.render.resolution_y=768;scene.render.resolution_percentage=100
@@ -71,8 +73,8 @@ scene.render.image_settings.file_format='PNG'
 bpy.ops.object.select_all(action='DESELECT')
 for o in scene.objects:
     if o.type=='MESH':o.select_set(True)
-bpy.ops.wm.save_as_mainfile(filepath=str((out/'rin_head.blend').resolve()))
-bpy.ops.export_scene.gltf(filepath=str((out/'rin_head.glb').resolve()),export_format='GLB',use_selection=True)
+bpy.ops.wm.save_as_mainfile(filepath=str((out/'rin_head_v02.blend').resolve()))
+bpy.ops.export_scene.gltf(filepath=str((out/'rin_head_v02.glb').resolve()),export_format='GLB',use_selection=True)
 for name,loc in [('front',(0,-4,.65)),('three_quarter',(2,-4,1.25)),('side',(4,0,.65))]:
     cam.location=loc;cam.rotation_euler=(Vector((0,0,.65))-cam.location).to_track_quat('-Z','Y').to_euler()
     scene.render.filepath=str((out/(name+'.png')).resolve());bpy.ops.render.render(write_still=True)
