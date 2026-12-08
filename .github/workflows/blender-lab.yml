@@ -4,6 +4,7 @@ on:
     branches: [anime-blender-lab]
     paths:
       - 'visual_lab/**'
+      - '!visual_lab/cinematic/**'
       - '.github/workflows/blender-lab.yml'
   workflow_dispatch:
 permissions:
