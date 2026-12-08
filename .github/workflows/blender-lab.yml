@@ -11,7 +11,7 @@ permissions:
 jobs:
   smoke:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: Install Blender
@@ -36,6 +36,47 @@ jobs:
         run: blender -b --python-exit-code 1 --python visual_lab/locomotion_study.py
       - name: Sword combat and blade trajectory study
         run: blender -b --python-exit-code 1 --python visual_lab/combat_study.py
+      - name: Package Three.js browser lab
+        run: |
+          mkdir -p visual_lab/output/three/assets visual_lab/output/three/vendor/three
+          cp visual_lab/three/index.html visual_lab/output/three/
+          cp visual_lab/output/locomotion/Run_Held.glb visual_lab/output/three/assets/locomotion.glb
+          cp visual_lab/output/combat/Sword_Slash.glb visual_lab/output/three/assets/combat.glb
+          cp visual_lab/output/combat/combat_timing.json visual_lab/output/three/assets/
+          cp visual_lab/output/combat/pose_14.png visual_lab/output/three/assets/preview.png
+          npm install --prefix /tmp/three-lab --no-audit --no-fund three@0.180.0 playwright@1.56.1
+          cp -r /tmp/three-lab/node_modules/three/build /tmp/three-lab/node_modules/three/LICENSE visual_lab/output/three/vendor/three/
+          mkdir -p visual_lab/output/three/vendor/three/examples
+          cp -r /tmp/three-lab/node_modules/three/examples/jsm visual_lab/output/three/vendor/three/examples/
+      - name: Browser graphics regression
+        run: |
+          /tmp/three-lab/node_modules/.bin/playwright install --with-deps chromium
+          python3 -m http.server 8765 --directory visual_lab/output/three >/tmp/three-http.log 2>&1 &
+          cat > /tmp/three-lab/test.mjs <<'EOF'
+          import {chromium} from 'playwright';
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const browser=await chromium.launch({headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+          try {
+            const page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:3});
+            const errors=[];page.on('pageerror',e=>errors.push(String(e)));
+            await page.goto('http://localhost:8765/');
+            await page.waitForFunction(()=>window.lab?.ready||window.lab?.error,{},{timeout:60000});
+            let info=await page.evaluate(()=>window.lab);assert(info.ready,JSON.stringify(info));assert(info.skinned>0&&info.drawCalls>0&&info.triangles>0);
+            for(const name of ['Walk','Run','Run_Held','Sword_Slash_Study']){
+              await page.locator('[data-clip="'+name+'"]').click();
+              await page.waitForFunction(n=>window.lab.clip===n,name);
+            }
+            await page.locator('#time').evaluate(e=>{e.value=350;e.dispatchEvent(new Event('input'))});
+            await page.waitForFunction(()=>window.lab.trailVertices>0);
+            await page.screenshot({path:'visual_lab/output/three/browser-preview.png'});
+            info=await page.evaluate(()=>window.lab);
+            assert.equal(errors.length,0,errors.join(';'));
+            fs.writeFileSync('visual_lab/output/three/browser-validation.json',JSON.stringify(info,null,2));
+            console.log('THREE_BROWSER_PASS',JSON.stringify(info));
+          } finally {await browser.close();}
+          EOF
+          node /tmp/three-lab/test.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
