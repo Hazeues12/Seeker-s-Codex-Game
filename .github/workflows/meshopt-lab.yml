@@ -1,0 +1,89 @@
+name: Meshopt Asset Lab
+on:
+  push:
+    branches: [anime-blender-lab]
+    paths:
+      - 'research/visual-production/experiments/meshopt_lab/**'
+      - '.github/workflows/meshopt-lab.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: anime-hair-silhouette
+          run-id: 48025595381
+          github-token: ${{ github.token }}
+          path: /tmp/hair-source
+      - uses: actions/download-artifact@v4
+        with:
+          name: chun-facade-kit
+          run-id: 47988089056
+          github-token: ${{ github.token }}
+          path: /tmp/facade-source
+      - name: Install pinned runtime and encoder
+        run: |
+          npm install --prefix /tmp/meshopt-lab --no-audit --no-fund meshoptimizer@0.22.0 three@0.180.0 playwright@1.56.1 pngjs@7.0.0
+          /tmp/meshopt-lab/node_modules/.bin/playwright install --with-deps chromium
+          mkdir -p /tmp/meshopt-lab/site/{assets,vendor/three/examples}
+          cp research/visual-production/experiments/meshopt_lab/compress.mjs /tmp/meshopt-lab/
+          cp research/visual-production/experiments/meshopt_lab/index.html /tmp/meshopt-lab/site/
+          cp /tmp/hair-source/Rin_Hair_Study.glb /tmp/meshopt-lab/site/assets/character.glb
+          for n in shop residence workshop; do
+            p=$(find /tmp/facade-source -name "${n}_batched.glb" -print -quit)
+            test -n "$p"
+            cp "$p" /tmp/meshopt-lab/site/assets/$n.glb
+          done
+          cp -r /tmp/meshopt-lab/node_modules/three/build /tmp/meshopt-lab/node_modules/three/LICENSE /tmp/meshopt-lab/site/vendor/three/
+          cp -r /tmp/meshopt-lab/node_modules/three/examples/jsm /tmp/meshopt-lab/site/vendor/three/examples/
+          cp /tmp/meshopt-lab/node_modules/meshoptimizer/LICENSE.md /tmp/meshopt-lab/site/meshoptimizer-license.md || cp /tmp/meshopt-lab/node_modules/meshoptimizer/LICENSE /tmp/meshopt-lab/site/meshoptimizer-license.md
+      - name: Compress and verify every encoded buffer
+        run: node /tmp/meshopt-lab/compress.mjs /tmp/meshopt-lab/site/assets
+      - name: Verify Three.js decoded arrays and matching screenshots
+        run: |
+          python3 -m http.server 8765 --directory /tmp/meshopt-lab/site >/tmp/meshopt-http.log 2>&1 &
+          cat > /tmp/meshopt-lab/test.mjs <<'EOF'
+          import {chromium} from 'playwright';
+          import {PNG} from 'pngjs';
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const browser=await chromium.launch({headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+          try{
+            const page=await browser.newPage({viewport:{width:844,height:520},deviceScaleFactor:1});
+            const errors=[];page.on('pageerror',e=>errors.push(String(e)));page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
+            await page.goto('http://localhost:8765/');
+            await page.waitForFunction(()=>window.meshoptLab?.ready||window.meshoptLab?.error,{},{timeout:60000});
+            const initial=await page.evaluate(()=>window.meshoptLab);assert(initial.ready,JSON.stringify(initial));assert.equal(initial.checks.length,4);assert(initial.report.every(r=>r.compressedViews>0));assert(initial.report.reduce((a,r)=>a+r.compressed,0)<initial.report.reduce((a,r)=>a+r.original,0));
+            const comparisons=[];
+            for(const name of ['character','shop','residence','workshop']){
+              await page.selectOption('#asset',name);await page.waitForFunction(n=>window.meshoptLab.selected===n,name);
+              for(const t of name==='character'?[0,320,730]:[0]){
+                await page.locator('#time').evaluate((e,v)=>{e.value=v;e.dispatchEvent(new Event('input'));},t);await page.waitForFunction(v=>Math.abs(window.meshoptLab.time-v/1000)<.001,t);
+                const images=[],stats=[];
+                for(const mode of ['original','meshopt']){
+                  await page.selectOption('#mode',mode);await page.waitForFunction(m=>window.meshoptLab.mode===m,mode);
+                  images.push(PNG.sync.read(await page.locator('#stage').screenshot({path:'/tmp/meshopt-lab/site/'+name+'-'+t+'-'+mode+'.png'})));
+                  stats.push(await page.evaluate(()=>window.meshoptLab));
+                }
+                assert.equal(stats[0].triangles,stats[1].triangles);assert.equal(stats[0].drawCalls,stats[1].drawCalls);
+                let changed=0;for(let i=0;i<images[0].data.length;i+=4)if(Math.abs(images[0].data[i]-images[1].data[i])+Math.abs(images[0].data[i+1]-images[1].data[i+1])+Math.abs(images[0].data[i+2]-images[1].data[i+2])>24)changed++;
+                const fraction=changed/(images[0].width*images[0].height);assert(fraction<.001,JSON.stringify({name,t,fraction}));comparisons.push({name,t,changed,fraction,triangles:stats[0].triangles});
+              }
+            }
+            assert.equal(errors.length,0,errors.join(';'));fs.writeFileSync('/tmp/meshopt-lab/site/validation.json',JSON.stringify({checks:initial.checks,report:initial.report,comparisons},null,2));console.log('MESHOPT_BROWSER_PASS',JSON.stringify({checks:initial.checks,report:initial.report,comparisons}));
+          }finally{await browser.close();}
+          EOF
+          node /tmp/meshopt-lab/test.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: meshopt-asset-lab
+          path: /tmp/meshopt-lab/site/
+          if-no-files-found: warn
+          retention-days: 14
