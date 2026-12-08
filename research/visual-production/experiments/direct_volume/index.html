@@ -1,0 +1,37 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Young Blood | GPU Volume</title><style>body{margin:0;background:#111923;color:#e7edf5;font:15px system-ui}main{max-width:850px;margin:auto;padding:16px}canvas{width:100%;height:auto;aspect-ratio:1.25;display:block;border-radius:12px;background:#101622;touch-action:none}section{display:flex;gap:9px;flex-wrap:wrap;margin:12px 0;align-items:center}button,select{font:inherit;background:#29394b;color:white;border:1px solid #697b8d;padding:10px;border-radius:7px}small{color:#aab9cc}a{color:#b0d7ff}</style></head><body><main><small>YOUNG BLOOD · DIRECT VOLUME R&D</small><h1>Simulated flame and smoke</h1><canvas id="view" width="480" height="384"></canvas><section><button id="play" disabled>Play</button><button id="step" disabled>Advance 5</button><button id="reset" disabled>Reset</button><label>Samples <select id="quality"><option>24</option><option selected>48</option><option>80</option></select></label><label>Orbit <input type="range" id="orbit" min="-180" max="180" value="24"></label></section><p id="status">Initializing native WebGPU…</p><small>Live density and heat from the coupled solver. No CPU field readback in normal rendering. <a href="../coupled_fluid/">Diagnostic fallback</a></small></main><script type="module">
+import {makeGpu} from '../coupled_fluid/solver.mjs';
+const $=id=>document.getElementById(id);window.directLab={ready:false};
+const shader=`
+struct Params{ angle:f32, aspect:f32, steps:f32, pad:f32 }
+@group(0) @binding(0) var<storage,read> field:array<vec2<f32>>;
+@group(0) @binding(1) var<uniform> u:Params;
+struct VOut{@builtin(position) pos:vec4<f32>,@location(0) uv:vec2<f32>}
+@vertex fn vs(@builtin(vertex_index) i:u32)->VOut{let a=array<vec2<f32>,3>(vec2<f32>(-1.,-1.),vec2<f32>(3.,-1.),vec2<f32>(-1.,3.));var o:VOut;o.pos=vec4<f32>(a[i],0.,1.);o.uv=a[i];return o;}
+fn cell(p:vec3<i32>)->vec2<f32>{let q=vec3<u32>(clamp(p,vec3<i32>(0),vec3<i32>(31)));return field[q.x+q.y*32u+q.z*1024u];}
+fn sampleField(p:vec3<f32>)->vec2<f32>{let q=clamp(p*31.,vec3<f32>(0.),vec3<f32>(31.));let b=vec3<i32>(floor(q));let f=fract(q);var v=vec2<f32>(0.);for(var z=0;z<2;z++){for(var y=0;y<2;y++){for(var x=0;x<2;x++){let d=vec3<i32>(x,y,z);let w=mix(vec3<f32>(1.)-f,f,vec3<f32>(d));v+=cell(b+d)*w.x*w.y*w.z;}}}return v;}
+@fragment fn fs(i:VOut)->@location(0) vec4<f32>{
+ let target=vec3<f32>(.5,.45,.5);let ro=target+vec3<f32>(sin(u.angle)*2.7,.62,cos(u.angle)*2.7);let forward=normalize(target-ro);let right=normalize(cross(forward,vec3<f32>(0.,1.,0.)));let up=cross(right,forward);
+ let rd=normalize(forward+right*i.uv.x*u.aspect*.31+up*i.uv.y*.31);
+ let safe=select(vec3<f32>(-1.),vec3<f32>(1.),rd>=vec3<f32>(0.))*max(abs(rd),vec3<f32>(.00001));
+ let a=-ro/safe;let b=(vec3<f32>(1.)-ro)/safe;let lo=min(a,b);let hi=max(a,b);let start=max(0.,max(lo.x,max(lo.y,lo.z)));let end=min(hi.x,min(hi.y,hi.z));
+ let bg=vec3<f32>(.028,.042,.071)*(1.+.35*i.uv.y);var rgb=vec3<f32>(0.);var trans=1.;
+ if(end>start){let ds=(end-start)/u.steps;for(var j=0u;j<80u;j++){if(f32(j)>=u.steps||trans<.015){break;}let p=ro+rd*(start+(f32(j)+.5)*ds);let f=sampleField(p);let d=f.x;let h=clamp(f.y*1.6,0.,1.);let alpha=1.-exp(-d*ds*12.);
+ let smoke=vec3<f32>(.12,.15,.20);let fire=mix(vec3<f32>(.95,.13,.015),vec3<f32>(1.5,1.05,.32),smoothstep(.45,1.,h));let color=mix(smoke,fire,smoothstep(.09,.72,h));rgb+=trans*alpha*color;trans*=1.-alpha;}}
+ let linear=rgb+bg*trans;return vec4<f32>(pow(clamp(linear,vec3<f32>(0.),vec3<f32>(1.)),vec3<f32>(1./2.2)),1.);
+}`;
+try{
+ const sim=await makeGpu();const device=sim.device,canvas=$('view'),context=canvas.getContext('webgpu');if(!context)throw Error('WebGPU canvas unavailable');const format=navigator.gpu.getPreferredCanvasFormat();context.configure({device,format,alphaMode:'opaque'});
+ const module=device.createShaderModule({code:shader});const info=await module.getCompilationInfo();if(info.messages.some(m=>m.type==='error'))throw Error(info.messages.map(m=>m.message).join(';'));
+ const pipeline=await device.createRenderPipelineAsync({layout:'auto',vertex:{module,entryPoint:'vs'},fragment:{module,entryPoint:'fs',targets:[{format}]},primitive:{topology:'triangle-list'}});
+ const uniform=device.createBuffer({size:16,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});const binds=new Map();let playing=false,busy=false,frames=0,validationErrors=0;
+ device.addEventListener('uncapturederror',e=>{validationErrors++;$('status').textContent=e.error.message;});
+ function render(){const field=sim.fieldBuffer;let bind=binds.get(field);if(!bind){bind=device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:field}},{binding:1,resource:{buffer:uniform}}]});binds.set(field,bind);}
+ const quality=Number($('quality').value),angle=Number($('orbit').value);device.queue.writeBuffer(uniform,0,new Float32Array([angle*Math.PI/180,canvas.width/canvas.height,quality,0]));const e=device.createCommandEncoder();const p=e.beginRenderPass({colorAttachments:[{view:context.getCurrentTexture().createView(),loadOp:'clear',storeOp:'store',clearValue:{r:0,g:0,b:0,a:1}}]});p.setPipeline(pipeline);p.setBindGroup(0,bind);p.draw(3);p.end();device.queue.submit([e.finish()]);frames++;
+ window.directLab={ready:true,step:sim.stepCount,playing,quality,angle,frames,fieldBuffersBound:binds.size,fieldReadbacks:0,validationErrors};$('status').textContent='Native WebGPU · step '+sim.stepCount+' · '+quality+' ray samples · no field readback';}
+ async function advance(n){if(busy)return;busy=true;try{for(let j=0;j<n;j++)sim.advance();render();await device.queue.onSubmittedWorkDone();}finally{busy=false;}}
+ $('play').onclick=()=>{playing=!playing;$('play').textContent=playing?'Pause':'Play';render();};$('step').onclick=()=>advance(5);$('reset').onclick=()=>{if(busy)return;playing=false;$('play').textContent='Play';sim.reset();render();};$('quality').onchange=render;$('orbit').oninput=render;
+ sim.reset();for(const id of ['play','step','reset'])$(id).disabled=false;render();
+ let last=0;async function tick(t){if(playing&&!busy&&t-last>=100){last=t;await advance(3);}requestAnimationFrame(tick);}requestAnimationFrame(tick);
+ window.directAdvance=advance;
+}catch(e){window.directLab={ready:false,error:String(e)};$('status').textContent='Unavailable: '+e.message;}
+</script></body></html>
