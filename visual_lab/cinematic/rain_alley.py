@@ -65,15 +65,35 @@ for j in range(15):
     box('Drain bar',(-.1+j*.085,1.4,.015),(.035,.63,.032),iron,.003)
 box('Drain frame',(.49,1.04,.015),(1.3,.06,.035),iron)
 box('Drain frame',(.49,1.76,.015),(1.3,.06,.035),iron)
+# Break the repetition with dark shutters, varied eaves and storefront props.
+darkpaper=mat('Unlit window paper',(.16,.12,.09),.9)
+for o in list(s.objects):
+    if o.name.startswith('Luminous paper window'):
+        if random.random()<.58:o.data.materials[0]=darkpaper
+    elif o.name.startswith('Building wall'):
+        pass
+for side,y in [(-1,-3.1),(1,1.9),(-1,5.7)]:
+    box('Shop awning beam',(side*2.72,y,2.0),(.68,2.3,.14),wood)
+    for j in range(8):
+        o=box('Awning tile',(side*2.64,y-.98+j*.28,2.12),(.83,.29,.07),roof,.006);o.rotation_euler.y=side*.16
+    box('Shop counter',(side*2.66,y,.50),(.57,1.75,1),wood)
+    for j in range(3):
+        box('Counter drawer',(side*2.35,y-.56+j*.56,.62),(.05,.49,.34),stone,.008)
+# Worn puddle patches with irregular outlines and low roughness.
+puddle=mat('Standing rainwater',(.075,.095,.12),.055)
+for k in range(9):
+    x=random.uniform(-1.9,1.9);y=random.uniform(-8.5,10);rx=random.uniform(.28,.83);ry=random.uniform(.35,1.25)
+    verts=[(x,y,.003)]+[(x+rx*math.cos(i*math.tau/36)*(1+.15*math.sin(i*2.1)),y+ry*math.sin(i*math.tau/36)*(1+.12*math.cos(i*1.7)),.003) for i in range(36)]
+    m=bpy.data.meshes.new('Irregular puddle');m.from_pydata(verts,[],[(0,i+1,(i+1)%36+1) for i in range(36)]);m.update();o=bpy.data.objects.new('Puddle patch',m);s.collection.objects.link(o);m.materials.append(puddle)
 # Framing gate at far end.
 for x in [-2.55,2.55]:box('Gate column',(x,15,2.6),(.5,.65,5.2),wood)
 box('Gate cross beam',(0,15,4.7),(6.2,.8,.38),wood)
 box('Gate roof',(0,15,5.12),(6.7,1.5,.25),roof)
 box('Far building',(0,19,3),(7,1,6),stone)
 for x in [-1.6,0,1.6]:box('Distant window',(x,18.45,3.5),(1.1,.04,1.5),paper)
-bpy.ops.object.camera_add(location=(.15,-10.4,1.44))
-cam=bpy.context.object;cam.rotation_euler=(Vector((0,11,2.05))-cam.location).to_track_quat('-Z','Y').to_euler();cam.data.lens=30;s.camera=cam
-s.world=bpy.data.worlds.new('Night sky');s.world.use_nodes=True;bg=s.world.node_tree.nodes.get('Background');bg.inputs[0].default_value=(.18,.27,.48,1);bg.inputs[1].default_value=.2
+bpy.ops.object.camera_add(location=(-.68,-10.4,1.18))
+cam=bpy.context.object;cam.rotation_euler=(Vector((.45,11,1.85))-cam.location).to_track_quat('-Z','Y').to_euler();cam.data.lens=35;s.camera=cam
+s.world=bpy.data.worlds.new('Night sky');s.world.use_nodes=True;bg=s.world.node_tree.nodes.get('Background');bg.inputs[0].default_value=(.18,.27,.48,1);bg.inputs[1].default_value=.075
 key=light('Blockout light','AREA',(0,-4,7),(.8,.88,1),1600,(0,5,0),7)
 # First still: geometry only.
 gray=mat('Clay review',(.42,.42,.42))
@@ -99,28 +119,28 @@ key.data.energy=0
 for side in [-1,1]:
     for j in [0,2]:
         y=-5+j*5.3+.35;light('Lantern pool','POINT',(side*2.30,y,2.5),(1,.52,.20),105,size=.16)
-light('Blue moon wash','AREA',(1.2,7,8),(.25,.50,1),850,(0,1,1),5)
+light('Blue moon wash','AREA',(1.2,7,8),(.25,.50,1),420,(0,1,1),5)
 light('Entrance bounce','AREA',(0,-9,3),(.27,.40,.75),70,(0,5,1),3)
 light('Far gate warm','AREA',(0,14,3),(1,.44,.18),130,(0,8,1),2)
 s.render.filepath=str((out/'04_lighting.png').resolve());bpy.ops.render.render(write_still=True)
 # Mild volumetric haze.
-fog=bpy.data.materials.new('Blue grey haze');fog.use_nodes=True;n=fog.node_tree.nodes;n.clear();v=n.new('ShaderNodeVolumeScatter');v.inputs['Color'].default_value=(.55,.62,.75,1);v.inputs['Density'].default_value=.015;v.inputs['Anisotropy'].default_value=.3;o=n.new('ShaderNodeOutputMaterial');fog.node_tree.links.new(v.outputs[0],o.inputs['Volume'])
+fog=bpy.data.materials.new('Blue grey haze');fog.use_nodes=True;n=fog.node_tree.nodes;n.clear();v=n.new('ShaderNodeVolumeScatter');v.inputs['Color'].default_value=(.55,.62,.75,1);v.inputs['Density'].default_value=.007;v.inputs['Anisotropy'].default_value=.3;o=n.new('ShaderNodeOutputMaterial');fog.node_tree.links.new(v.outputs[0],o.inputs['Volume'])
 box('Fog volume',(0,4,3),(7,28,7),fog,0)
 # Rain ribbons: varied lengths, thin widths, transparent fading at both ends.
 rain=bpy.data.materials.new('Rain faded streaks');rain.use_nodes=True;n=rain.node_tree.nodes;n.clear();l=rain.node_tree.links
-tc=n.new('ShaderNodeTexCoord');sep=n.new('ShaderNodeSeparateXYZ');l.new(tc.outputs['UV'],sep.inputs[0]);ramp=n.new('ShaderNodeValToRGB');cr=ramp.color_ramp;cr.elements[0].color=(0,0,0,1);cr.elements[1].color=(0,0,0,1);cr.elements.new(.5).color=(.32,.32,.32,1);l.new(sep.outputs['Y'],ramp.inputs[0])
-tr=n.new('ShaderNodeBsdfTransparent');em=n.new('ShaderNodeEmission');em.inputs[0].default_value=(.46,.65,.85,1);em.inputs[1].default_value=.65;mix=n.new('ShaderNodeMixShader');l.new(ramp.outputs[0],mix.inputs[0]);l.new(tr.outputs[0],mix.inputs[1]);l.new(em.outputs[0],mix.inputs[2]);o=n.new('ShaderNodeOutputMaterial');l.new(mix.outputs[0],o.inputs[0])
+tc=n.new('ShaderNodeTexCoord');sep=n.new('ShaderNodeSeparateXYZ');l.new(tc.outputs['UV'],sep.inputs[0]);ramp=n.new('ShaderNodeValToRGB');cr=ramp.color_ramp;cr.elements[0].color=(0,0,0,1);cr.elements[1].color=(0,0,0,1);cr.elements.new(.5).color=(.18,.18,.18,1);l.new(sep.outputs['Y'],ramp.inputs[0])
+tr=n.new('ShaderNodeBsdfTransparent');em=n.new('ShaderNodeEmission');em.inputs[0].default_value=(.46,.65,.85,1);em.inputs[1].default_value=.4;mix=n.new('ShaderNodeMixShader');l.new(ramp.outputs[0],mix.inputs[0]);l.new(tr.outputs[0],mix.inputs[1]);l.new(em.outputs[0],mix.inputs[2]);o=n.new('ShaderNodeOutputMaterial');l.new(mix.outputs[0],o.inputs[0])
 vs=[];fs=[]
-for i in range(1500):
-    x=random.uniform(-2.95,2.95);y=random.uniform(-9.6,17);z=random.uniform(.15,5.5);ln=random.uniform(.07,.25);w=random.uniform(.002,.007);b=len(vs)
+for i in range(2100):
+    x=random.uniform(-2.95,2.95);y=random.uniform(-9.6,17);z=random.uniform(.15,5.5);ln=random.uniform(.045,.16);w=random.uniform(.001,.003);b=len(vs)
     vs.extend([(x-w,y,z),(x+w,y,z),(x+.035+w,y,z+ln),(x+.035-w,y,z+ln)]);fs.append((b,b+1,b+2,b+3))
 mesh=bpy.data.meshes.new('Rain ribbons');mesh.from_pydata(vs,[],fs);mesh.update();uv=mesh.uv_layers.new()
 for f in mesh.polygons:
     for i,loop in enumerate(f.loop_indices):uv.data[loop].uv=[(0,0),(1,0),(1,1),(0,1)][i]
 o=bpy.data.objects.new('Rain ribbons',mesh);s.collection.objects.link(o);mesh.materials.append(rain)
 # Film finish, still only.
-s.use_nodes=True;n=s.node_tree.nodes;n.clear();l=s.node_tree.links;rl=n.new('CompositorNodeRLayers');g=n.new('CompositorNodeGlare');g.glare_type='FOG_GLOW';g.threshold=1.4;g.quality='MEDIUM';l.new(rl.outputs['Image'],g.inputs[0]);o=n.new('CompositorNodeComposite');l.new(g.outputs[0],o.inputs[0])
-s.render.resolution_percentage=100;s.cycles.samples=48
+s.use_nodes=True;n=s.node_tree.nodes;n.clear();l=s.node_tree.links;rl=n.new('CompositorNodeRLayers');g=n.new('CompositorNodeGlare');g.glare_type='FOG_GLOW';g.threshold=2.0;g.quality='MEDIUM';l.new(rl.outputs['Image'],g.inputs[0]);o=n.new('CompositorNodeComposite');l.new(g.outputs[0],o.inputs[0])
+s.render.resolution_percentage=100;s.cycles.samples=160;s.cycles.use_adaptive_sampling=True;s.cycles.adaptive_threshold=.025
 s.render.filepath=str((out/'05_rain_still.png').resolve())
 bpy.ops.wm.save_as_mainfile(filepath=str((out/'rain_alley.blend').resolve()))
 bpy.ops.render.render(write_still=True)
