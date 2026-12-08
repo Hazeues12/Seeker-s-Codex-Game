@@ -34,6 +34,8 @@ jobs:
         run: blender -b --python-exit-code 1 --python visual_lab/rig_study.py
       - name: Locomotion and anime timing study
         run: blender -b --python-exit-code 1 --python visual_lab/locomotion_study.py
+      - name: Sword combat and blade trajectory study
+        run: blender -b --python-exit-code 1 --python visual_lab/combat_study.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
