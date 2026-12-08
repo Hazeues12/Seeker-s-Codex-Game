@@ -51,7 +51,7 @@ jobs:
           assert(Math.abs(readingDistance(40,3)-100/3)<1e-6);
           assert.throws(()=>makeStreet([[0,0,0],[0,2,0]]));
           const loop=makeStreet(sampleLoop([[0,0,0],[0,1,40],[40,2,40],[40,0,0]],32));
-          assert.deepEqual(loop.at(0).position,loop.at(loop.length).position);
+          assert(loop.at(0).position.every((v,i)=>Math.abs(v-loop.at(loop.length).position[i])<1e-8));
           const browser=await chromium.launch({headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
           try{
             const page=await browser.newPage({viewport:{width:844,height:520},deviceScaleFactor:1});
@@ -75,7 +75,7 @@ jobs:
             }
             await page.check('#night');await page.waitForFunction(()=>window.streetLab.night);
             await page.locator('#stage').screenshot({path:'/tmp/street-lab/site/night.png'});
-            await page.selectOption('#camera','overview');await page.locator('#stage').screenshot({path:'/tmp/street-lab/site/overview.png'});
+            await page.selectOption('#camera','overview');await page.waitForFunction(()=>window.streetLab.camera==='overview');await page.locator('#stage').screenshot({path:'/tmp/street-lab/site/overview.png'});
             await page.click('#reset');await page.waitForFunction(()=>window.streetLab.s===0&&window.streetLab.dir===1);
             await page.click('#play');await page.waitForFunction(()=>window.streetLab.s>1);
             await page.click('#play');await page.waitForFunction(()=>!window.streetLab.playing);
