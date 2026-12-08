@@ -1,0 +1,32 @@
+name: Cinematic Still Lab
+on:
+  push:
+    branches: [anime-blender-lab]
+    paths:
+      - 'visual_lab/cinematic/**'
+      - '.github/workflows/cinematic-lab.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: cinematic-still-lab
+  cancel-in-progress: true
+jobs:
+  still:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blender
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y blender python3-numpy
+      - name: Render staged stills only
+        run: blender -b --python-exit-code 1 --python visual_lab/cinematic/rain_alley.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rain-alley-stills
+          path: visual_lab/output/rain_alley/
+          if-no-files-found: error
+          retention-days: 14
