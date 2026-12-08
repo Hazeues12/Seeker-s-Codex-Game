@@ -39,3 +39,6 @@ const e=device.createCommandEncoder();function dispatch(pipe,b){const pass=e.beg
 dispatch(dp,db);for(let k=0;k<iterations;k++)dispatch(jp,jb[k%2]);dispatch(pp,pb);e.copyBufferToBuffer(out,0,read,0,C*16);device.queue.submit([e.finish()]);
 await read.mapAsync(GPUMapMode.READ);const result=new Float32Array(read.getMappedRange().slice(0));read.unmap();return result;
 }finally{all.forEach(b=>b.destroy());device.destroy();}}
+
+// Reuse the verified compute kernels in coupled simulation experiments.
+export {divCode,jacCode,projCode};
