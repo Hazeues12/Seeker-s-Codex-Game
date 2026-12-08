@@ -59,8 +59,8 @@ jobs:
             await page.goto('http://localhost:8765/');
             await page.waitForFunction(()=>window.streetLab?.ready||window.streetLab?.error,{},{timeout:60000});
             const initial=await page.evaluate(()=>window.streetLab);
-            assert(initial.ready,JSON.stringify(initial));assert(initial.buildings>=20&&initial.signs===4);
-            const geometry=await page.evaluate(()=>{const {street,districts,signs}=window.streetRoute;let maxGrade=0,maxHeightError=0;for(let i=0;i<1000;i++){const s=street.length*i/1000,f=street.at(s,1.8);maxGrade=Math.max(maxGrade,Math.abs(f.grade));maxHeightError=Math.max(maxHeightError,Math.abs(street.roadHeight(f.position[0],f.position[2])-f.position[1]));}return{length:street.length,maxGrade,maxHeightError,leadDistances:signs.map(a=>(a.landmark-a.lead+street.length)%street.length)}});
+            assert(initial.ready,JSON.stringify(initial));assert(initial.buildings>=20&&initial.signs===8);
+            const geometry=await page.evaluate(()=>{const {street,districts,signs}=window.streetRoute;let maxGrade=0,maxHeightError=0;for(let i=0;i<1000;i++){const s=street.length*i/1000,f=street.at(s,1.8);maxGrade=Math.max(maxGrade,Math.abs(f.grade));maxHeightError=Math.max(maxHeightError,Math.abs(street.roadHeight(f.position[0],f.position[2])-f.position[1]));}return{length:street.length,maxGrade,maxHeightError,leadDistances:signs.map(a=>((a.landmark-a.lead)*a.direction+street.length)%street.length)}});
             assert(geometry.maxHeightError<.15,JSON.stringify(geometry));assert(geometry.leadDistances.every(x=>Math.abs(x-100/3)<1e-5));
             const snapshots=[];
             for(const dir of [1,-1]){
