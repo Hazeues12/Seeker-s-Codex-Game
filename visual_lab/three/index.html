@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Young Blood | Three.js Lab</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101722;color:#e5e9f1;font:15px system-ui,sans-serif}main{max-width:1100px;margin:auto;padding:16px}h1{font-size:24px;margin:4px 0}small,#status{color:#a7b9d0}#stage{height:clamp(320px,56vh,640px);position:relative;background:#182331;border:1px solid #33445b;border-radius:12px;overflow:hidden}#stage canvas{display:block;width:100%;height:100%;touch-action:none}#fallback{width:100%;height:100%;object-fit:contain;position:absolute;inset:0}#stage.ready #fallback{display:none}.controls{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}button,select{background:#26374a;color:white;border:1px solid #48617d;border-radius:8px;padding:10px;font:inherit}button.active{background:#4e6488}button:disabled,input:disabled{opacity:.45}label{display:inline-flex;align-items:center;gap:8px}input[type=range]{width:min(48vw,300px)}#metrics{font-variant-numeric:tabular-nums;font-size:12px;color:#9eb0c5}
+</style>
+<script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js","three/addons/":"./vendor/three/examples/jsm/"}}</script></head>
+<body><main><small>MASON GAME LAB · V0.17 · EXPERIMENTAL ASSETS</small><h1>Young Blood — Three.js motion studio</h1><p id="status" role="status">Loading Three.js and native Blender assets…</p>
+<div id="stage"><img id="fallback" src="./assets/preview.png" alt="Actual Blender combat pose"></div>
+<div class="controls" id="clips"><button data-clip="Idle" disabled>Idle</button><button data-clip="Walk" disabled>Walk</button><button data-clip="Run" disabled>Run</button><button data-clip="Run_Held" disabled>Held run</button><button data-clip="Sword_Slash_Study" disabled>Slash</button></div>
+<div class="controls"><button id="play" disabled>Pause</button><label>Timeline <input type="range" id="time" min="0" max="1000" value="0" disabled></label><label>Speed <select id="speed"><option value=".25">0.25×</option><option value=".5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option></select></label><label>Material <select id="material"><option value="toon">Anime</option><option value="original">Original</option><option value="wire">Wireframe</option></select></label><label><input id="trail" type="checkbox" checked>Blade trail</label></div>
+<p id="metrics">Renderer diagnostics pending</p><small>Drag to orbit · pinch or scroll to zoom. Prototype character geometry; not finished art. Sword effects are research, not canon.</small>
+</main><script type="module">
+const $=id=>document.getElementById(id);
+window.lab={ready:false,error:null};
+try {
+const THREE=await import('three');
+const {GLTFLoader}=await import('three/addons/loaders/GLTFLoader.js');
+const {OrbitControls}=await import('three/addons/controls/OrbitControls.js');
+const stage=$('stage'),renderer=new THREE.WebGLRenderer({antialias:true,alpha:false,powerPreference:'high-performance'});
+renderer.setPixelRatio(1);renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.setClearColor(0x182331);
+stage.appendChild(renderer.domElement);
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x182331);
+const camera=new THREE.PerspectiveCamera(35,1,.05,50);camera.position.set(3,1.8,4.4);
+const controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,.9,0);controls.enableDamping=true;controls.minDistance=1.5;controls.maxDistance=9;controls.update();
+scene.add(new THREE.HemisphereLight(0xc5defc,0x56505f,1.35));
+const light=new THREE.DirectionalLight(0xffead3,2.3);light.position.set(-3,5,4);scene.add(light);
+const floor=new THREE.Mesh(new THREE.CircleGeometry(3,48),new THREE.MeshToonMaterial({color:0x33475c}));floor.rotation.x=-Math.PI/2;floor.position.y=-.015;scene.add(floor);
+const grid=new THREE.GridHelper(6,18,0x62758a,0x37495d);grid.position.y=-.01;scene.add(grid);
+const gradient=new THREE.DataTexture(new Uint8Array([70,150,255]),3,1,THREE.RedFormat);gradient.minFilter=gradient.magFilter=THREE.NearestFilter;gradient.generateMipmaps=false;gradient.needsUpdate=true;
+const loader=new GLTFLoader();
+const [walk,combat,timing]=await Promise.all([loader.loadAsync('./assets/locomotion.glb'),loader.loadAsync('./assets/combat.glb'),fetch('./assets/combat_timing.json').then(r=>{if(!r.ok)throw Error('Missing trail data');return r.json()})]);
+const roots=[walk,combat].map(g=>{scene.add(g.scene);const mixer=new THREE.AnimationMixer(g.scene);const actions=Object.fromEntries(g.animations.map(c=>[c.name,mixer.clipAction(c)]));return {root:g.scene,mixer,actions}});
+const materials=new Map();let skinned=0;
+for(const {root} of roots)root.traverse(o=>{if(!o.isMesh)return;if(o.isSkinnedMesh){skinned++;o.frustumCulled=false;}const originals=Array.isArray(o.material)?o.material:[o.material];const toon=originals.map(m=>new THREE.MeshToonMaterial({color:m.color??new THREE.Color(0xffffff),map:m.map??null,side:m.side,gradientMap:gradient}));materials.set(o,{original:o.material,toon:Array.isArray(o.material)?toon:toon[0]});});
+if(!skinned)throw Error('No skinned meshes in loaded models');
+function setMaterial(){for(const [o,m] of materials){o.material=$('material').value==='original'?m.original:m.toon;for(const x of Array.isArray(o.material)?o.material:[o.material])x.wireframe=$('material').value==='wire';}}
+$('material').onchange=setMaterial;setMaterial();
+const samples=timing.trail_samples,vertices=new Float32Array((samples.length-1)*18);
+const trailGeo=new THREE.BufferGeometry();trailGeo.setAttribute('position',new THREE.BufferAttribute(vertices,3).setUsage(THREE.DynamicDrawUsage));trailGeo.setDrawRange(0,0);
+const trail=new THREE.Mesh(trailGeo,new THREE.MeshBasicMaterial({color:0xbca1ff,transparent:true,opacity:.68,side:THREE.DoubleSide,depthWrite:false,blending:THREE.AdditiveBlending}));trail.frustumCulled=false;scene.add(trail);
+const convert=v=>[v[0],v[2],-v[1]];
+function updateTrail(frame){let offset=0;for(let i=1;i<samples.length&&samples[i].frame<=frame;i++){if(samples[i].frame<frame-5)continue;const a=samples[i-1],b=samples[i];for(const v of [a.base,a.tip,b.tip,a.base,b.tip,b.base]){vertices.set(convert(v),offset);offset+=3;}}trailGeo.attributes.position.needsUpdate=true;trailGeo.setDrawRange(0,offset/3);trail.visible=activeRoot===1&&$('trail').checked&&offset>0&&frame<=22;}
+let activeRoot=-1,active=null,paused=false,hold=0,impact=false,selected='Idle';
+function choose(name){const next=name==='Sword_Slash_Study'?1:0;const r=roots[next],a=r.actions[name];if(!a)throw Error('Missing clip '+name);
+if(active===a){a.reset().play();}else if(activeRoot===next&&active){const old=active;a.reset().setEffectiveWeight(1).play();old.crossFadeTo(a,.16,false);}else{for(const v of roots)v.mixer.stopAllAction();a.reset().setEffectiveWeight(1).play();}
+active=a;activeRoot=next;selected=name;roots.forEach((v,i)=>v.root.visible=i===next);a.setLoop(next===1?THREE.LoopOnce:THREE.LoopRepeat,next===1?1:Infinity);a.clampWhenFinished=next===1;paused=false;hold=0;impact=false;$('play').textContent='Pause';
+document.querySelectorAll('[data-clip]').forEach(b=>b.classList.toggle('active',b.dataset.clip===name));}
+for(const b of document.querySelectorAll('[data-clip]')){b.disabled=false;b.onclick=()=>choose(b.dataset.clip);}
+$('play').disabled=$('time').disabled=false;$('play').onclick=()=>{paused=!paused;$('play').textContent=paused?'Play':'Pause';};
+$('time').oninput=()=>{paused=true;$('play').textContent='Play';for(const a of Object.values(roots[activeRoot].actions))if(a!==active)a.stop();active.stopFading().setEffectiveWeight(1);active.enabled=true;active.paused=false;active.time=Math.min(active.getClip().duration-1e-5,Number($('time').value)/1000*active.getClip().duration);roots[activeRoot].mixer.update(0);impact=active.time>=(timing.impact_frame-1)/timing.fps;hold=0;};
+choose('Idle');
+function resize(){const w=stage.clientWidth,h=stage.clientHeight,d=Math.min(devicePixelRatio||1,1.5,Math.sqrt(1400000/Math.max(1,w*h)));const x=Math.max(1,Math.round(w*d)),y=Math.max(1,Math.round(h*d));if(renderer.domElement.width!==x||renderer.domElement.height!==y){renderer.setSize(x,y,false);camera.aspect=w/h;camera.updateProjectionMatrix();}}
+let last=performance.now(),frames=0,reportAt=last;
+renderer.setAnimationLoop(now=>{const dt=Math.max(0,Math.min(.05,(now-last)/1000));last=now;const oldTime=active.time;
+if(!paused){if(hold>0)hold=Math.max(0,hold-dt);else{roots[activeRoot].mixer.update(dt*Number($('speed').value));const hit=(timing.impact_frame-1)/timing.fps;if(activeRoot===1&&!impact&&oldTime<hit&&active.time>=hit){impact=true;hold=timing.suggested_hit_stop_frames/timing.fps;}}$('time').value=Math.round(active.time/active.getClip().duration*1000);}
+updateTrail(1+active.time*timing.fps);resize();controls.update();renderer.render(scene,camera);frames++;
+if(now-reportAt>500){const fps=Math.round(frames*1000/(now-reportAt));$('metrics').textContent=fps+' FPS · '+renderer.info.render.calls+' draw calls · '+renderer.info.render.triangles+' triangles · '+renderer.domElement.width+'×'+renderer.domElement.height;frames=0;reportAt=now;}
+window.lab={ready:true,clip:selected,time:active.time,hold,skinned,drawCalls:renderer.info.render.calls,triangles:renderer.info.render.triangles,trailVertices:trail.visible?trailGeo.drawRange.count:0,revision:THREE.REVISION};
+stage.classList.add('ready');$('status').textContent='Three.js r'+THREE.REVISION+' · GPU renderer · '+selected;
+});
+renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();renderer.setAnimationLoop(null);stage.classList.remove('ready');renderer.domElement.style.display='none';$('status').textContent='Graphics context lost. Reload to retry.';window.lab.ready=false;});
+}catch(e){window.lab.error=String(e);$('status').textContent='GPU viewer unavailable: '+e.message+' — showing Blender render.';console.error(e);}
+</script></body></html>
