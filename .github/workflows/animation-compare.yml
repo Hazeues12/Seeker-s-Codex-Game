@@ -1,0 +1,77 @@
+name: Three Animation Comparison
+on:
+  push:
+    branches: [anime-blender-lab]
+    paths:
+      - 'research/visual-production/experiments/animation_compare/**'
+      - '.github/workflows/animation-compare.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: blender-benchmark
+          run-id: 47985114757
+          github-token: ${{ github.token }}
+          path: /tmp/original-source
+      - uses: actions/download-artifact@v4
+        with:
+          name: planted-combat-study
+          run-id: 48021904271
+          github-token: ${{ github.token }}
+          path: /tmp/planted-source
+      - name: Package comparison
+        run: |
+          npm install --prefix /tmp/compare-lab --no-audit --no-fund three@0.180.0 playwright@1.56.1
+          /tmp/compare-lab/node_modules/.bin/playwright install --with-deps chromium
+          mkdir -p /tmp/compare-lab/site/{assets,vendor/three/examples}
+          cp research/visual-production/experiments/animation_compare/index.html /tmp/compare-lab/site/
+          cp /tmp/original-source/combat/Sword_Slash.glb /tmp/compare-lab/site/assets/original.glb
+          cp /tmp/planted-source/Sword_Slash_Planted.glb /tmp/compare-lab/site/assets/planted.glb
+          cp -r /tmp/compare-lab/node_modules/three/build /tmp/compare-lab/node_modules/three/LICENSE /tmp/compare-lab/site/vendor/three/
+          cp -r /tmp/compare-lab/node_modules/three/examples/jsm /tmp/compare-lab/site/vendor/three/examples/
+      - name: Validate imported poses
+        run: |
+          python3 -m http.server 8765 --directory /tmp/compare-lab/site >/tmp/compare-http.log 2>&1 &
+          cat > /tmp/compare-lab/test.mjs <<'EOF'
+          import {chromium} from 'playwright';
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const browser=await chromium.launch({headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+          try{
+            const page=await browser.newPage({viewport:{width:844,height:520},deviceScaleFactor:1});
+            const errors=[];page.on('pageerror',e=>errors.push(String(e)));page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
+            await page.goto('http://localhost:8765/');
+            await page.waitForFunction(()=>window.animationLab?.ready||window.animationLab?.error,{},{timeout:60000});
+            const initial=await page.evaluate(()=>window.animationLab);assert(initial.ready,JSON.stringify(initial));assert(initial.skinned.every(n=>n>0));
+            const result=await page.evaluate(()=>window.measureAnimation());
+            assert.equal(result.samples,81);assert(result.original.maxAnkleDrift>.03&&result.planted.maxAnkleDrift<.005,JSON.stringify(result));
+            assert(result.planted.minSole>-.005&&result.planted.maxSole<.015,JSON.stringify(result));
+            for(const f of [0,18,26,44,80]){
+              await page.locator('#frame').evaluate((e,v)=>{e.value=v;e.dispatchEvent(new Event('input'));},f);
+              await page.waitForFunction(f=>Math.abs(window.animationLab.time-f/48)<.001,f);
+              await page.locator('#stage').screenshot({path:'/tmp/compare-lab/site/pose-'+f+'.png'});
+            }
+            await page.click('#reset');await page.waitForFunction(()=>window.animationLab.time===0);
+            await page.click('#play');await page.waitForFunction(()=>window.animationLab.time>.1);
+            await page.click('#play');await page.waitForFunction(()=>!window.animationLab.playing);
+            assert.equal(errors.length,0,errors.join(';'));
+            fs.writeFileSync('/tmp/compare-lab/site/validation.json',JSON.stringify({initial,result},null,2));
+            console.log('THREE_ANIMATION_COMPARE_PASS',JSON.stringify({initial,result}));
+          }finally{await browser.close();}
+          EOF
+          node /tmp/compare-lab/test.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: three-animation-comparison
+          path: /tmp/compare-lab/site/
+          if-no-files-found: error
+          retention-days: 14
