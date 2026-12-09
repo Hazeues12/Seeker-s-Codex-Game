@@ -35,7 +35,7 @@ jobs:
           path: /tmp/studio/site/demos/materials
       - name: Package hub
         run: |
-          cp research/visual-production/experiments/studio_hub/{index.html,DESIGN.md} /tmp/studio/site/
+          cp research/visual-production/experiments/studio_hub/{index.html,DESIGN.md,motion.mjs} /tmp/studio/site/
           mkdir -p /tmp/studio/site/vendor/three
           cp -r /tmp/studio/site/demos/town/vendor/three/{build,LICENSE} /tmp/studio/site/vendor/three/
           npm install --prefix /tmp/studio --no-audit --no-fund playwright@1.56.1
@@ -65,6 +65,13 @@ jobs:
             assert.equal(await page.locator('.lab').count(),1);
             await page.locator('#search').fill('nonexistent');assert(await page.locator('#empty').isVisible());
             await page.locator('#search').fill('');await page.locator('[data-category="All"]').click();
+            assert.equal(await page.locator('#research .research a').count(),15);
+            // Rapid filter transitions must cancel stale animations; final contents stay visible.
+            await page.evaluate(()=>{for(const name of ['Characters','Materials','Worlds','All'])document.querySelector('[data-category="'+name+'"]').click();});
+            await page.waitForFunction(()=>window.studioMotion().active===0);
+            const motion=await page.evaluate(()=>window.studioMotion());
+            assert(motion.started>=4&&motion.cancelled>0&&motion.finished>0,JSON.stringify(motion));
+            assert.equal(await page.locator('.lab').count(),3);
             const results=[];
             for(const [id,diagnostic] of [['town','streetLab'],['ink','inkLab'],['materials','materialLab']]){
               await page.locator('[data-launch="'+id+'"]').click();
@@ -75,15 +82,26 @@ jobs:
               assert(state.ready,JSON.stringify({id,state}));assert.equal(await page.locator('iframe').count(),1);
               assert.equal(await page.locator('#direct').getAttribute('href'),'demos/'+id+'/index.html');
               await page.screenshot({path:'/tmp/studio/site/launch-'+id+'.png'});
-              await page.locator('#close').click();assert.equal(await page.locator('iframe').count(),0);results.push({id,ready:true});
+              if(id==='materials'){
+                await frame.locator('#mode').focus();
+                await page.keyboard.press('Escape');
+                await page.waitForFunction(()=>window.studioHub.active===null);
+              }else await page.locator('#close').click();
+              assert.equal(await page.locator('iframe').count(),0);
+              assert(await page.locator('[data-launch="'+id+'"]').evaluate(e=>e===document.activeElement));
+              results.push({id,ready:true});
             }
             await page.setViewportSize({width:390,height:844});await page.emulateMedia({reducedMotion:'reduce'});await page.evaluate(()=>window.scrollTo(0,0));
             await page.waitForFunction(()=>window.studioHub.reduced&&!window.studioHub.running);
             assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+            const reducedBefore=await page.evaluate(()=>window.studioMotion());
+            await page.evaluate(()=>{document.querySelector('[data-category="Characters"]').click();document.querySelector('[data-category="All"]').click();});
+            const reducedAfter=await page.evaluate(()=>window.studioMotion());
+            assert.equal(reducedAfter.active,0);assert.equal(reducedAfter.started,reducedBefore.started);assert(reducedAfter.skipped>reducedBefore.skipped);
             await page.screenshot({path:'/tmp/studio/site/mobile.png',fullPage:true});
             await page.locator('[data-launch="town"]').click();await page.keyboard.press('Escape');assert.equal(await page.locator('iframe').count(),0);
             assert.equal(errors.length,0,errors.join(';'));
-            fs.writeFileSync('/tmp/studio/site/validation.json',JSON.stringify({results,mobile:true,reducedMotion:true,offscreenPause:true},null,2));console.log('STUDIO_HUB_PASS',JSON.stringify({results,mobile:true,reducedMotion:true,offscreenPause:true}));
+            fs.writeFileSync('/tmp/studio/site/validation.json',JSON.stringify({results,motion,reducedAfter,mobile:true,reducedMotion:true,offscreenPause:true},null,2));console.log('STUDIO_HUB_PASS',JSON.stringify({results,mobile:true,reducedMotion:true,offscreenPause:true}));
           }finally{await browser.close();}
           EOF
           node /tmp/studio/test.mjs
