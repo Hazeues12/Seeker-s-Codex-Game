@@ -1,0 +1,96 @@
+name: Experiments Studio Hub
+on:
+  push:
+    branches: [anime-blender-lab]
+    paths:
+      - 'research/visual-production/experiments/studio_hub/**'
+      - '.github/workflows/studio-hub.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  studio:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: material-street-studio
+          run-id: 48214892124
+          github-token: ${{ github.token }}
+          path: /tmp/studio/site/demos/town
+      - uses: actions/download-artifact@v4
+        with:
+          name: anime-ink-study
+          run-id: 48024916211
+          github-token: ${{ github.token }}
+          path: /tmp/studio/site/demos/ink
+      - uses: actions/download-artifact@v4
+        with:
+          name: procedural-material-studio
+          run-id: 48209550672
+          github-token: ${{ github.token }}
+          path: /tmp/studio/site/demos/materials
+      - name: Package hub
+        run: |
+          cp research/visual-production/experiments/studio_hub/{index.html,DESIGN.md} /tmp/studio/site/
+          mkdir -p /tmp/studio/site/vendor/three
+          cp -r /tmp/studio/site/demos/town/vendor/three/{build,LICENSE} /tmp/studio/site/vendor/three/
+          npm install --prefix /tmp/studio --no-audit --no-fund playwright@1.56.1
+          /tmp/studio/node_modules/.bin/playwright install --with-deps chromium
+      - name: Verify mobile navigation, lazy launch and motion lifecycle
+        run: |
+          python3 -m http.server 8765 --directory /tmp/studio/site >/tmp/studio-http.log 2>&1 &
+          cat > /tmp/studio/test.mjs <<'EOF'
+          import {chromium} from 'playwright';
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const browser=await chromium.launch({headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+          try{
+            const page=await browser.newPage({viewport:{width:1280,height:900},deviceScaleFactor:1});
+            const errors=[];page.on('pageerror',e=>errors.push(String(e)));page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
+            await page.goto('http://localhost:8765/');
+            await page.waitForFunction(()=>window.studioHub?.heroAvailable&&window.studioHub.frames>2,{},{timeout:60000});
+            assert.equal(await page.locator('iframe').count(),0);
+            assert.equal(await page.locator('.lab').count(),3);
+            await page.locator('#motion').click();await page.waitForFunction(()=>!window.studioHub.running);
+            await page.screenshot({path:'/tmp/studio/site/desktop.png',fullPage:true});
+            await page.locator('#motion').click();await page.waitForFunction(()=>window.studioHub.running);
+            await page.locator('#research').scrollIntoViewIfNeeded();
+            await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));
+            await page.waitForFunction(()=>!window.studioHub.running);
+            await page.locator('[data-category="Characters"]').click();
+            assert.equal(await page.locator('.lab').count(),1);
+            await page.locator('#search').fill('nonexistent');assert(await page.locator('#empty').isVisible());
+            await page.locator('#search').fill('');await page.locator('[data-category="All"]').click();
+            const results=[];
+            for(const [id,diagnostic] of [['town','streetLab'],['ink','inkLab'],['materials','materialLab']]){
+              await page.locator('[data-launch="'+id+'"]').click();
+              await page.waitForFunction(id=>window.studioHub.active===id,id);
+              const frame=await page.locator('iframe').elementHandle().then(e=>e.contentFrame());
+              await frame.waitForFunction(key=>window[key]?.ready||window[key]?.error,diagnostic,{timeout:60000});
+              const state=await frame.evaluate(key=>window[key],diagnostic);
+              assert(state.ready,JSON.stringify({id,state}));assert.equal(await page.locator('iframe').count(),1);
+              assert.equal(await page.locator('#direct').getAttribute('href'),'demos/'+id+'/index.html');
+              await page.screenshot({path:'/tmp/studio/site/launch-'+id+'.png'});
+              await page.locator('#close').click();assert.equal(await page.locator('iframe').count(),0);results.push({id,ready:true});
+            }
+            await page.setViewportSize({width:390,height:844});await page.emulateMedia({reducedMotion:'reduce'});await page.evaluate(()=>window.scrollTo(0,0));
+            await page.waitForFunction(()=>window.studioHub.reduced&&!window.studioHub.running);
+            assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+            await page.screenshot({path:'/tmp/studio/site/mobile.png',fullPage:true});
+            await page.locator('[data-launch="town"]').click();await page.keyboard.press('Escape');assert.equal(await page.locator('iframe').count(),0);
+            assert.equal(errors.length,0,errors.join(';'));
+            fs.writeFileSync('/tmp/studio/site/validation.json',JSON.stringify({results,mobile:true,reducedMotion:true,offscreenPause:true},null,2));console.log('STUDIO_HUB_PASS',JSON.stringify({results,mobile:true,reducedMotion:true,offscreenPause:true}));
+          }finally{await browser.close();}
+          EOF
+          node /tmp/studio/test.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: experiments-studio-hub
+          path: /tmp/studio/site/
+          if-no-files-found: warn
+          retention-days: 14
