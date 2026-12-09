@@ -47,13 +47,19 @@ def mesh(name,v,f,mat,bones):
     o.parent=rig;created.append(o);return o
 def tube(name,rows,mat,bones,n=32,folds=0):
     v=[]
+    if folds:
+        dense=[]
+        for a,b in zip(rows,rows[1:]):
+            for k in range(3):
+                t=k/3;dense.append((Vector(a[0]).lerp(Vector(b[0]),t),a[1]*(1-t)+b[1]*t,a[2]*(1-t)+b[2]*t))
+        rows=dense+[rows[-1]]
     for j,(p,rx,ry) in enumerate(rows):
         p=Vector(p);t=Vector(rows[min(j+1,len(rows)-1)][0])-Vector(rows[max(j-1,0)][0]);t.normalize()
         side=t.cross(Vector((0,1,0)))
         if side.length<.001:side=t.cross(Vector((1,0,0)))
         side.normalize();depth=side.cross(t).normalized()
         for i in range(n):
-            a=i*2*pi/n;k=folds*(sin(5*a+j*1.4)+.45*sin(9*a-j*.8))
+            a=i*2*pi/n;k=folds*(sin(5*a+j*.48)+.35*sin(9*a-j*.29))
             v.append(tuple(p+side*(rx+k)*cos(a)+depth*(ry+k)*sin(a)))
     f=[(j*n+i,j*n+(i+1)%n,(j+1)*n+(i+1)%n,(j+1)*n+i) for j in range(len(rows)-1) for i in range(n)]
     f += [tuple(reversed(range(n))),tuple(range((len(rows)-1)*n,len(rows)*n))]
@@ -98,17 +104,34 @@ for i in range(12):
     t=i/11;z=.025+.50*t;rx,ry,cy=head_section(z)
     seam.append(hs(0,cy-ry-.030-.065*sin(pi*t*.85),z))
 strip('Reference mask center stitch',seam,[.0015]*len(seam),fold,['Head'])
+# Follow actual facial ring depth; subdivide convex eye patches to avoid planar decals.
+def face_surface(x,z):
+    rx,ry,cy=head_section(z)
+    return cy-ry*math.sqrt(max(.015,1-(x/rx)**2))
 def patch(name,pts,m,offset,s):
-    # Triangulate convex eye pieces with centered fan; consistent face-facing winding.
-    vv=[hs(s*x,face_y(s*x)-offset,z) for x,z in pts]
-    face=tuple(range(len(vv))) if s>0 else tuple(reversed(range(len(vv))))
-    return mesh(name,vv,[face],m,['Head'])
+    pts=[(s*x,z) for x,z in pts]
+    if s<0:pts.reverse()
+    cx=sum(x for x,z in pts)/len(pts);cz=sum(z for x,z in pts)/len(pts)
+    n=len(pts);verts=[hs(cx,face_surface(cx,cz)-offset,cz)]
+    for t in (.5,1):
+        for x,z in pts:
+            X=cx+(x-cx)*t;Z=cz+(z-cz)*t
+            verts.append(hs(X,face_surface(X,Z)-offset,Z))
+    fs=[(0,1+i,1+(i+1)%n) for i in range(n)]
+    fs += [(1+i,1+n+i,1+n+(i+1)%n,1+(i+1)%n) for i in range(n)]
+    return mesh(name,verts,fs,m,['Head'])
+iris_outer=material('Reference deep jade limbal ring',(.025,.10,.057))
+iris_light=material('Reference jade lower reflection',(.21,.48,.25))
+lid_shadow=material('Reference eyelid shadow',(.35,.19,.13))
 for s in [-1,1]:
-    patch('Reference tapered lash',[(.055,.56),(.13,.61),(.26,.63),(.37,.60),(.31,.55),(.18,.53)],black,.027,s)
-    patch('Reference eye aperture',[(.085,.56),(.14,.587),(.25,.61),(.345,.59),(.29,.555),(.18,.548)],white,.035,s)
-    for name,rx,rz,m,off in [('Jade iris',.047,.030,jade,.043),('Narrow pupil',.018,.027,black,.05),('Eye glint',.008,.008,white,.057)]:
-        patch('Reference '+name,[(.22+rx*cos(i*2*pi/24),.58+rz*sin(i*2*pi/24)) for i in range(24)],m,off,s)
-    patch('Reference sharp brow',[(.065,.64),(.16,.66),(.32,.70),(.36,.68),(.18,.64)],hair,.033,s)
+    patch('Reference eyelid socket',[(.043,.563),(.13,.644),(.26,.653),(.39,.611),(.33,.548),(.17,.52)],lid_shadow,.010,s)
+    patch('Reference tapered lash',[(.055,.572),(.135,.625),(.25,.64),(.38,.609),(.30,.55),(.17,.54)],black,.020,s)
+    patch('Reference eye aperture',[(.091,.574),(.15,.606),(.25,.617),(.345,.599),(.28,.563),(.17,.558)],white,.028,s)
+    for name,rx,rz,m,off in [('Iris rim',.047,.030,iris_outer,.036),('Jade iris',.039,.026,jade,.039),('Narrow pupil',.016,.024,black,.043)]:
+        patch('Reference '+name,[(.222+rx*cos(i*2*pi/32),.588+rz*sin(i*2*pi/32)) for i in range(32)],m,off,s)
+    patch('Reference iris lower reflection',[(.222+.026*cos(pi+i*pi/16),.585+.016*sin(pi+i*pi/16)) for i in range(17)],iris_light,.046,s)
+    patch('Reference eye glint',[(.209+.008*cos(i*2*pi/16),.599+.007*sin(i*2*pi/16)) for i in range(16)],white,.049,s)
+    patch('Reference sharp brow',[(.067,.652),(.158,.677),(.31,.699),(.365,.687),(.17,.653)],hair,.018,s)
 # Cloth headband rather than bright metal block; sculpted collar and cross-wrap robe.
 # Textured dark fabric patch; actual glyphs generated from Noto CJK in CI.
 bandmat=material('Reference embroidered headband',(.65,.65,.65))
@@ -132,13 +155,13 @@ tube('Reference layered torso',[((0,0,z),a,b) for z,a,b in [(.88,.172,.11),(.99,
 for s in [-1,1]:
     # Asymmetric overlap: one long diagonal seam, one short inner collar.
     if s==1:
-        strip('Reference wrap lapel',[(.153,-.115,1.395),(.107,-.139,1.31),(.028,-.141,1.23),(-.07,-.123,1.13),(-.151,-.096,1.02)],[.052,.056,.061,.063,.046],fold,['Chest','Spine','Hips'])
+        strip('Reference wrap lapel',[(.153,-.115,1.395),(.107,-.139,1.31),(.028,-.141,1.23),(-.07,-.123,1.13),(-.151,-.096,1.02)],[.052,.056,.061,.063,.046],ink,['Chest','Spine','Hips'])
         strip('Reference fine seam',[(.179,-.118,1.395),(.135,-.142,1.31),(.059,-.144,1.23),(-.038,-.126,1.13),(-.128,-.099,1.02)],[.003]*5,edge,['Chest','Spine','Hips'])
     else:
-        strip('Reference inner collar',[(-.145,-.116,1.395),(-.085,-.135,1.32),(-.028,-.146,1.245)],[.052,.052,.043],fold,['Chest','Spine'])
+        strip('Reference inner collar',[(-.145,-.116,1.395),(-.085,-.135,1.32),(-.028,-.146,1.245)],[.052,.052,.043],ink,['Chest','Spine'])
     side='L' if s>0 else 'R'
     arm=['UpperArm.'+side,'LowerArm.'+side]
-    tube('Reference gathered sleeve '+side,[((s*x,0,z),r,d) for x,z,r,d in [(.17,1.36,.086,.083),(.21,1.34,.087,.082),(.25,1.31,.083,.080),(.30,1.28,.081,.076),(.34,1.24,.074,.071),(.38,1.215,.071,.065),(.40,1.20,.064,.064),(.43,1.17,.058,.054),(.445,1.16,.054,.051),(.46,1.15,.051,.049)]],ink,arm,folds=.011)
+    tube('Reference gathered sleeve '+side,[((s*x,0,z),r,d) for x,z,r,d in [(.17,1.36,.086,.083),(.21,1.34,.087,.082),(.25,1.31,.083,.080),(.30,1.28,.081,.076),(.34,1.24,.074,.071),(.38,1.215,.071,.065),(.40,1.20,.064,.064),(.43,1.17,.058,.054),(.445,1.16,.054,.051),(.46,1.15,.051,.049)]] ,ink,arm,folds=.0075)
     tube('Reference wrapped forearm '+side,[((s*x,0,z),r,r*.92) for x,z,r in [(.43,1.17,.052),(.49,1.13,.047),(.55,1.09,.038),(.59,1.06,.031)]],fold,['LowerArm.'+side],folds=.003)
     # Overlapping slanted wrist wraps following forearm direction.
     axis=Vector((s*.17,0,-.12)).normalized();sidevec=axis.cross(Vector((0,1,0))).normalized();depth=sidevec.cross(axis).normalized()
@@ -154,7 +177,7 @@ for s in [-1,1]:
         a=Vector((s*.655,(k-1.5)*.014,1.018));b=a+Vector((s*(.036-.003*abs(k-1.5)),0,-.024))
         tube('Reference exposed fingertip '+side+str(k),[(a,.009,.007),(b,.007,.006)],skin,['Hand.'+side],n=10)
     leg=['UpperLeg.'+side,'LowerLeg.'+side]
-    tube('Reference baggy trousers '+side,[((s*x,y,z),r,d) for x,y,z,r,d in [(.095,0,.89,.10,.107),(.10,0,.77,.112,.105),(.11,0,.66,.105,.10),(.116,-.015,.54,.096,.09),(.117,-.015,.49,.095,.083),(.119,-.012,.46,.081,.075),(.12,-.005,.435,.073,.068),(.12,0,.415,.063,.061),(.12,0,.395,.059,.057)]],ink,leg,folds=.012)
+    tube('Reference baggy trousers '+side,[((s*x,y,z),r,d) for x,y,z,r,d in [(.095,0,.89,.10,.107),(.10,0,.77,.112,.105),(.11,0,.66,.105,.10),(.116,-.015,.54,.096,.09),(.117,-.015,.49,.095,.083),(.119,-.012,.46,.081,.075),(.12,-.005,.435,.073,.068),(.12,0,.415,.063,.061),(.12,0,.395,.059,.057)]] ,ink,leg,folds=.0065)
     tube('Reference gathered trouser cuff '+side,[((s*.12,0,z),r,r*.96) for z,r in [(.432,.067),(.413,.069),(.39,.063),(.378,.056)]],ink,['LowerLeg.'+side],folds=.002)
     tube('Reference shin cloth '+side,[((s*.12,0,z),r,r*.96) for z,r in [(.41,.054),(.32,.052),(.20,.043),(.12,.044),(.08,.043)]],fold,['LowerLeg.'+side,'Foot.'+side],folds=.003)
     # diagonal wrap strips conform to limb rather than circular torus bands.
