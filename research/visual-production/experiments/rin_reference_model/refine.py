@@ -2,6 +2,7 @@ import bpy, math, json, struct
 from pathlib import Path
 from mathutils import Vector
 from math import sin,cos,pi
+import random
 out=Path('/tmp/rin-reference');out.mkdir(parents=True,exist_ok=True)
 bpy.ops.wm.open_mainfile(filepath='/tmp/hair-source/rin_hair_study.blend')
 scene=bpy.context.scene;rig=bpy.data.objects['Rin_Rig']
@@ -75,9 +76,9 @@ for j in range(5):
     t=j/4
     for i in range(25):
         u=i/24*2-1;x=u*(.45*(1-t)+.135*t)
-        top=.53-.08*abs(u);z=top*(1-t)+.04*t
+        top=.545-.095*abs(u);z=top*(1-t)-.025*t
         y=face_y(x)-.025-.065*(1-abs(u))*sin(pi*(.22+.65*t))
-        if t>.65:y=y*(1-(t-.65)*1.4)-.04*(t-.65)*1.4
+        if t>.65:y=y*(1-(t-.65)*1.05)-.13*(t-.65)*1.05
         v.append(hs(x,y,z))
 o=mesh('Reference sculpted mask',v,[(j*25+i,j*25+i+1,(j+1)*25+i+1,(j+1)*25+i) for j in range(4) for i in range(24)],mask,['Head'])
 o.modifiers.new('Mask cloth thickness','SOLIDIFY').thickness=.0015
@@ -94,10 +95,15 @@ for s in [-1,1]:
     patch('Reference sharp brow',[(.065,.64),(.16,.66),(.32,.70),(.36,.68),(.18,.64)],hair,.033,s)
 # Cloth headband rather than bright metal block; sculpted collar and cross-wrap robe.
 patch('Reference dark forehead panel',[(-.27,.735),(.27,.735),(.27,.845),(-.27,.845)],fold,.052,1)
-tube('Reference high collar',[((0,0,1.36),.19,.13),((0,.018,1.43),.135,.105),((0,.014,1.49),.09,.085)],ink,['Chest','Neck'],folds=.008)
+tube('Reference high collar',[((0,0,1.36),.19,.13),((0,.018,1.43),.135,.105),((0,.014,1.49),.09,.085),((0,.002,1.545),.065,.071)],ink,['Chest','Neck'],folds=.008)
 tube('Reference layered torso',[((0,0,z),a,b) for z,a,b in [(.88,.172,.11),(.99,.165,.11),(1.08,.153,.103),(1.22,.195,.12),(1.33,.226,.125),(1.39,.20,.103)]],ink,['Hips','Spine','Chest'],folds=.009)
 for s in [-1,1]:
-    strip('Reference wrap lapel',[(s*.15,-.112,1.40),(s*.10,-.146,1.30),(0,-.15,1.18),(-s*.10,-.13,1.04)],[.057,.067,.076,.07],fold,['Chest','Spine','Hips'])
+    # Asymmetric overlap: one long diagonal seam, one short inner collar.
+    if s==1:
+        strip('Reference wrap lapel',[(.153,-.115,1.395),(.107,-.139,1.31),(.028,-.141,1.23),(-.07,-.123,1.13),(-.151,-.096,1.02)],[.052,.056,.061,.063,.046],fold,['Chest','Spine','Hips'])
+        strip('Reference fine seam',[(.179,-.118,1.395),(.135,-.142,1.31),(.059,-.144,1.23),(-.038,-.126,1.13),(-.128,-.099,1.02)],[.003]*5,edge,['Chest','Spine','Hips'])
+    else:
+        strip('Reference inner collar',[(-.145,-.116,1.395),(-.085,-.135,1.32),(-.028,-.146,1.245)],[.052,.052,.043],fold,['Chest','Spine'])
     side='L' if s>0 else 'R'
     arm=['UpperArm.'+side,'LowerArm.'+side]
     tube('Reference gathered sleeve '+side,[((s*x,0,z),r,d) for x,z,r,d in [(.17,1.36,.086,.083),(.25,1.31,.083,.08),(.34,1.24,.074,.071),(.40,1.20,.064,.064),(.43,1.17,.055,.052),(.46,1.15,.046,.044)]],ink,arm,folds=.011)
@@ -124,7 +130,7 @@ for s in [-1,1]:
         pts=[(s*.12+.046*cos(a),.048*sin(a),z+.015*cos(a)) for a in [j*2*pi/32 for j in range(33)]]
         strip('Reference shin wrap '+side+str(k),pts,[.023]*len(pts),ink,['LowerLeg.'+side],side=(0,0,1))
     strip('Reference skirt panel '+side,[(s*.10,-.11,.94),(s*.15,-.125,.82),(s*.18,-.11,.66)],[.19,.18,.13],ink,['Hips','UpperLeg.'+side])
-    strip('Reference long headband ribbon '+side,[(s*.06,.083,1.69),(s*.12,.16,1.68),(s*.23,.23,1.64),(s*.30,.31,1.60)],[.032,.034,.031,.012],ink,['Tie.'+side],side=(0,0,1))
+    strip('Reference long headband ribbon '+side,[(s*.045,.087,1.69),(s*.065,.16,1.675),(s*.12,.25,1.635),(s*.16,.34,1.60)],[.032,.034,.031,.012],ink,['Tie.'+side],side=(0,0,1))
 # Raised folded cowl across the back and shoulder line.
 v=[]
 for j,(z,rx,ry,cy) in enumerate([(1.32,.205,.11,.025),(1.39,.18,.13,.035),(1.47,.105,.108,.040),(1.49,.082,.085,.026)]):
@@ -145,6 +151,34 @@ for o in scene.objects:
     if o.type=='MESH' and o.name.startswith(('Angular crown','Angular fringe')):
         for v in o.data.vertices:
             if v.co.z>1.73:v.co.z=1.73+(v.co.z-1.73)*.72
+# Fit a continuous dark scalp cap around the occiput, temple and nape.
+# Separate mesh below pointed locks prevents exposed skin in rear/side views.
+n=64;rows=16;v=[]
+for j in range(rows+1):
+    t=j/rows
+    for i in range(n):
+        a=2*pi*i/n;front=max(0,-sin(a))
+        low=.28+.53*front**2+.035*cos(7*a)
+        z=low+(1.13-low)*t
+        # Head ring interpolation: envelop original head radius at every covered level.
+        profile=[(.0,.12,.13,0),(.12,.29,.24,-.015),(.32,.39,.32,0),(.57,.46,.36,.02),(.80,.46,.35,.03),(1.,.32,.27,.04),(1.08,.04,.04,.04),(1.14,.015,.015,.04)]
+        for A,B in zip(profile,profile[1:]):
+            if A[0]<=z<=B[0]:
+                k=(z-A[0])/(B[0]-A[0]);rx,ry,cy=[A[q]*(1-k)+B[q]*k for q in (1,2,3)];break
+        v.append(hs((rx+.027)*cos(a),cy+(ry+.031)*sin(a),z))
+mesh('Reference continuous scalp cap',v,[(j*n+i,j*n+(i+1)%n,(j+1)*n+(i+1)%n,(j+1)*n+i) for j in range(rows) for i in range(n)],hair,['Head'])
+# Layer smaller swept locks across back and sides, rather than adding tall spikes.
+rng=random.Random(60)
+for i in range(16):
+    a=.03+(pi-.06)*i/15
+    x=cos(a);y=sin(a)
+    z=.79+rng.uniform(-.08,.09)
+    pts=[hs(.30*x,.035+.26*y,z+.22),hs(.44*x,.045+.37*y,z+.05),hs(.45*x,.065+.39*y,z-.09),hs(.40*x,.065+.35*y,z-.27+rng.uniform(-.04,.04))]
+    tube('Reference swept nape lock %02d'%i,[(p,w,w*.42) for p,w in zip(pts,[.018,.024,.015,.001])],hair,['Head'],n=8)
+# Matte black scabbards; only small metal fittings distinguish the two weapons.
+for ob in scene.objects:
+    if ob.type=='MESH' and ob.name.startswith('Sword scabbard'):
+        ob.data.materials.clear();ob.data.materials.append(ink)
 # Keep original boots and combat weapon geometry; retain both scabbards.
 # The combat version has one drawn sword. Add a separately named stowed hilt,
 # visible only in the viewer's sheathed inspection mode (not a weapon duplication in combat).
