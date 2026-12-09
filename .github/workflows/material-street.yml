@@ -1,0 +1,89 @@
+name: Material Street Integration
+on:
+  push:
+    branches: [anime-blender-lab]
+    paths:
+      - 'research/visual-production/experiments/material_street/**'
+      - '.github/workflows/material-street.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  scene:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: meshopt-asset-lab
+          run-id: 48167277000
+          github-token: ${{ github.token }}
+          path: /tmp/asset-source
+      - uses: actions/download-artifact@v4
+        with:
+          name: procedural-material-studio
+          run-id: 48209550672
+          github-token: ${{ github.token }}
+          path: /tmp/material-source
+      - name: Package integrated town
+        run: |
+          npm install --prefix /tmp/town-material --no-audit --no-fund playwright@1.56.1 pngjs@7.0.0
+          /tmp/town-material/node_modules/.bin/playwright install --with-deps chromium
+          mkdir -p /tmp/town-material/site/{assets,textures}
+          cp research/visual-production/experiments/material_street/* /tmp/town-material/site/
+          cp research/visual-production/experiments/street_lab/{street-frame,instance-batches}.mjs /tmp/town-material/site/
+          cp /tmp/asset-source/assets/{shop,residence,workshop}-meshopt.glb /tmp/town-material/site/assets/
+          cp -r /tmp/asset-source/vendor /tmp/town-material/site/
+          cp /tmp/asset-source/meshoptimizer-license.md /tmp/town-material/site/
+          cp /tmp/material-source/textures/stone-{base,normal,roughness,wet}.png /tmp/town-material/site/textures/
+      - name: Test integrated material road
+        run: |
+          python3 -m http.server 8765 --directory /tmp/town-material/site >/tmp/town-http.log 2>&1 &
+          cat > /tmp/town-material/test.mjs <<'EOF'
+          import {chromium} from 'playwright';
+          import {PNG} from 'pngjs';
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const browser=await chromium.launch({headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+          try{
+            const page=await browser.newPage({viewport:{width:844,height:520},deviceScaleFactor:1});
+            const errors=[];page.on('pageerror',e=>errors.push(String(e)));page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
+            await page.goto('http://localhost:8765/');
+            await page.waitForFunction(()=>window.streetLab?.ready||window.streetLab?.error,{},{timeout:60000});
+            const initial=await page.evaluate(()=>window.streetLab);
+            assert(initial.ready,JSON.stringify(initial));assert.equal(initial.buildings,122);assert.equal(initial.compressedAssets,3);assert.equal(initial.mappedSurfaces,3);assert.equal(initial.batchMode,'visible');
+            const uv=await page.evaluate(()=>window.surfaceStudy);assert.equal(uv.uvStart[1],0);assert(Number.isInteger(uv.uvEnd[1]));assert(Math.abs(uv.length/uv.uvEnd[1]-2)<.01);assert.deepEqual(uv.colors,['srgb','','','']);
+            const capture=async name=>PNG.sync.read(await page.locator('#stage').screenshot({path:'/tmp/town-material/site/'+name+'.png'}));
+            const difference=(a,b)=>{assert.equal(a.data.length,b.data.length);let n=0;for(let i=0;i<a.data.length;i+=4)if(Math.abs(a.data[i]-b.data[i])+Math.abs(a.data[i+1]-b.data[i+1])+Math.abs(a.data[i+2]-b.data[i+2])>24)n++;return n;};
+            const comparisons=[];
+            for(const value of [270,730]){
+              await page.locator('#distance').evaluate((e,v)=>{e.value=v;e.dispatchEvent(new Event('input'));},value);
+              await page.waitForFunction(({value,L})=>Math.abs(window.streetLab.s-value*L/1000)<.01,{value,L:initial.length});
+              await page.locator('#wet').evaluate(e=>{e.value=0;e.dispatchEvent(new Event('input'));});await page.waitForFunction(()=>window.streetLab.wet===0);
+              await page.selectOption('#surface','mapped');await page.waitForFunction(()=>window.streetLab.surface==='mapped');const dry=await capture(value+'-dry');
+              const a=await page.evaluate(()=>window.streetLab);
+              await page.selectOption('#surface','flat');await page.waitForFunction(()=>window.streetLab.surface==='flat');const flat=await capture(value+'-flat');
+              await page.selectOption('#surface','mapped');await page.waitForFunction(()=>window.streetLab.surface==='mapped');
+              await page.locator('#wet').evaluate(e=>{e.value=100;e.dispatchEvent(new Event('input'));});await page.waitForFunction(()=>window.streetLab.wet===1);const wet=await capture(value+'-wet');
+              const b=await page.evaluate(()=>window.streetLab);
+              assert.equal(a.triangles,b.triangles);assert.equal(a.drawCalls,b.drawCalls);
+              const changedFlat=difference(dry,flat),changedWet=difference(dry,wet);assert(changedFlat>100&&changedWet>100,JSON.stringify({changedFlat,changedWet}));
+              comparisons.push({value,changedFlat,changedWet,drawCalls:b.drawCalls,triangles:b.triangles});
+            }
+            await page.check('#night');await page.waitForFunction(()=>window.streetLab.night);await capture('wet-night');
+            await page.click('#reverse');await page.waitForFunction(()=>window.streetLab.dir===-1);await capture('reverse-night');
+            await page.setViewportSize({width:390,height:844});await page.waitForFunction(()=>document.querySelector('#stage canvas').width<500);await capture('mobile');
+            assert.equal(errors.length,0,errors.join(';'));
+            fs.writeFileSync('/tmp/town-material/site/validation.json',JSON.stringify({initial,uv,comparisons},null,2));console.log('MATERIAL_STREET_PASS',JSON.stringify({initial,uv,comparisons}));
+          }finally{await browser.close();}
+          EOF
+          node /tmp/town-material/test.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: material-street-studio
+          path: /tmp/town-material/site/
+          if-no-files-found: warn
+          retention-days: 14
