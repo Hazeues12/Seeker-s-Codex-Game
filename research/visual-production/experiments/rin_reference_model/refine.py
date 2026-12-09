@@ -311,16 +311,56 @@ assert len(merged.data.vertices)==hair_before['vertices'] and len(merged.data.po
 assert all(len(v.groups)==1 and abs(v.groups[0].weight-1)<1e-6 for v in merged.data.vertices)
 hair_after={'objects':1,'vertices':len(merged.data.vertices),'faces':len(merged.data.polygons),'materials':len(merged.data.materials)}
 print('RIN_HAIR_BATCH',json.dumps({'before':hair_before,'after':hair_after}))
-# Matte black scabbards; only small metal fittings distinguish the two weapons.
-for ob in scene.objects:
-    if ob.type=='MESH' and ob.name.startswith('Sword scabbard'):
-        ob.data.materials.clear();ob.data.materials.append(fold)
-# Keep original boots and combat weapon geometry; retain both scabbards.
-# The combat version has one drawn sword. Add a separately named stowed hilt,
-# visible only in the viewer's sheathed inspection mode (not a weapon duplication in combat).
-a=Vector((-.24,.15,1.46));b=Vector((.24,.17,.65));direction=(a-b).normalized()
-tube('Reference stowed inspection grip',[(a,.015,.015),(a+direction*.17,.014,.014)],fold,['Chest'],n=12)
-tube('Reference stowed inspection guard',[(a-direction*.005,.04,.04),(a+direction*.009,.04,.04)],metal,['Chest'],n=12)
+# Reference-driven crossed sword fittings. Preserve the animated drawn weapon.
+remove(('Sword scabbard','Sword grip','Sword guard'))
+lacquer=material('Reference dark lacquer',(.023,.024,.031))
+fitting=material('Reference aged steel fitting',(.14,.145,.153))
+braid=material('Reference black hilt braid',(.012,.013,.017))
+inlay=material('Reference subdued hilt diamonds',(.26,.24,.21))
+# Each assembly uses four material buckets. Geometry is joined at construction,
+# with one chest weight throughout to avoid stretching a rigid scabbard.
+def sword_equipment(side):
+    a=Vector((side*.24,.173 if side>0 else .211,1.46))
+    b=Vector((-side*.24,a.y+.015,.65))
+    axis=(a-b).normalized();right=axis.cross(Vector((0,1,0))).normalized();back=right.cross(axis).normalized()
+    buckets={}
+    def add(m,verts,faces):
+        if m.name not in buckets:buckets[m.name]=[m,[],[]]
+        m,vs,fs=buckets[m.name];offset=len(vs);vs.extend(verts);fs.extend(tuple(offset+i for i in face) for face in faces)
+    def ring(rows,m,shape):
+        vs=[]
+        for t,w,d in rows:
+            center=a+axis*t
+            for x,y in shape:vs.append(tuple(center+right*x*w+back*y*d))
+        n=len(shape);fs=[(j*n+i,j*n+(i+1)%n,(j+1)*n+(i+1)%n,(j+1)*n+i) for j in range(len(rows)-1) for i in range(n)]
+        fs.extend([tuple(reversed(range(n))),tuple(range((len(rows)-1)*n,len(rows)*n))]);add(m,vs,fs)
+    octagon=[(-.72,-1),(.72,-1),(1,-.65),(1,.65),(.72,1),(-.72,1),(-1,.65),(-1,-.65)]
+    length=(a-b).length
+    ring([(-length,.020,.014),(-length+.015,.025,.017),(-.06,.025,.017),(0,.026,.018)],lacquer,octagon)
+    for t,w,d in [(-length+.01,.027,.019),(-.022,.029,.020),(-.075,.027,.019)]:
+        ring([(t-.007,w*.94,d*.94),(t,w,d),(t+.007,w*.94,d*.94)],fitting,octagon)
+    def finish(label):
+        for m,vs,fs in buckets.values():
+            ob=mesh(label+' '+m.name,vs,fs,m,['Chest'])
+            import bmesh
+            bm=bmesh.new();bm.from_mesh(ob.data);bmesh.ops.recalc_face_normals(bm,faces=list(bm.faces));bm.to_mesh(ob.data);bm.free()
+            for poly in ob.data.polygons:poly.use_smooth=False
+        buckets.clear()
+    finish('Reference scabbard assembly '+str(side))
+    # Long black wrapped grip, small round guard and dark metal pommel.
+    oval=[(cos(i*2*pi/12),sin(i*2*pi/12)) for i in range(12)]
+    ring([(.007,.034,.026),(.015,.041,.032),(.023,.036,.028)],fitting,oval)
+    ring([(.023,.014,.013),(.042,.016,.014),(.175,.015,.013),(.19,.013,.012)],braid,octagon)
+    ring([(.177,.016,.015),(.191,.016,.015),(.196,.013,.012)],fitting,octagon)
+    for k in range(6):
+        t=.045+k*.021
+        # Recess-like diamond inlays on the two broad faces, tightly spaced like wrap openings.
+        for sign in (-1,1):
+            center=a+axis*t+back*sign*.0145
+            verts=[tuple(center+right*x+axis*y) for x,y in [(0,-.007),(.006,0),(0,.007),(-.006,0)]]
+            add(inlay,verts,[(0,1,2,3)] if sign>0 else [(3,2,1,0)])
+    finish('Reference stowed inspection assembly' if side<0 else 'Reference permanent hilt')
+for side in (-1,1):sword_equipment(side)
 # Keep original animation keys.
 rig.data.pose_position='POSE';scene.frame_set(1);bpy.context.view_layer.update()
 for o in created:
