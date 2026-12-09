@@ -27,3 +27,6 @@ After isolated verification: combine optimized assets, baked materials, navigati
 
 # V0.45 results
 Lab 024 verified run 48167277000, artifact 16220635878: four assets, 49.6% smaller raw combined GLBs, exact decoded data and six pixel comparisons with no significant change. Character Brotli slightly larger after codec compression. Lab 021 independent original map producer and Three.js material viewer committed; Material Maker native exporter remains a separate unverified integration. See visual production skill for detailed tests.
+
+# V0.46 results
+Lab 021 independent original map pipeline verified run 48209550672, artifact 16240275615. Integrated material street committed; combines verified compressed facade assets, culling and road map shader in one scene; integration pending. Material Maker CLI still untested. Lab 019 Recast JS official API research reviewed (init, solo/tiled navmesh, queries, crowd, fixed-step interpolation, worker serialization). No actual Recast build yet. See main production research skill for precise evidence and limits.
