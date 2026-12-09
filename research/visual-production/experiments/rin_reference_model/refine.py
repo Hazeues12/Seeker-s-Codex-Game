@@ -56,7 +56,7 @@ def tube(name,rows,mat,bones,n=32,folds=0):
             v.append(tuple(p+side*(rx+k)*cos(a)+depth*(ry+k)*sin(a)))
     f=[(j*n+i,j*n+(i+1)%n,(j+1)*n+(i+1)%n,(j+1)*n+i) for j in range(len(rows)-1) for i in range(n)]
     f += [tuple(reversed(range(n))),tuple(range((len(rows)-1)*n,len(rows)*n))]
-    return mesh(name,v,f,mat,bones)
+    return mesh(name,v,[tuple(reversed(q)) for q in f],mat,bones)
 def strip(name,centers,widths,mat,bones,side=(1,0,0)):
     v=[]
     for p,w in zip(centers,widths):
@@ -102,6 +102,15 @@ for s in [-1,1]:
     arm=['UpperArm.'+side,'LowerArm.'+side]
     tube('Reference gathered sleeve '+side,[((s*x,0,z),r,d) for x,z,r,d in [(.17,1.36,.086,.083),(.25,1.31,.083,.08),(.34,1.24,.074,.071),(.40,1.20,.064,.064),(.43,1.17,.055,.052),(.46,1.15,.046,.044)]],ink,arm,folds=.011)
     tube('Reference wrapped forearm '+side,[((s*x,0,z),r,r*.92) for x,z,r in [(.43,1.17,.052),(.49,1.13,.047),(.55,1.09,.038),(.59,1.06,.031)]],fold,['LowerArm.'+side],folds=.003)
+    # Overlapping slanted wrist wraps following forearm direction.
+    axis=Vector((s*.17,0,-.12)).normalized();sidevec=axis.cross(Vector((0,1,0))).normalized();depth=sidevec.cross(axis).normalized()
+    for k in range(6):
+        t=k/6;center=Vector((s*(.435+.15*t),0,1.17-.105*t));radius=.054-.019*t
+        vv=[]
+        for j in range(33):
+            a=j*2*pi/32;p=center+sidevec*radius*cos(a)+depth*radius*.94*sin(a)+axis*(.012*cos(a))
+            vv.extend([p-axis*.012,p+axis*.012])
+        mesh('Reference diagonal wrist band '+side+str(k),vv,[(2*j,2*j+1,2*j+3,2*j+2) for j in range(32)],ink,['LowerArm.'+side])
     tube('Reference fingerless glove '+side,[((s*x,0,z),r,d) for x,z,r,d in [(.59,1.06,.031,.027),(.63,1.03,.039,.024),(.67,1.01,.028,.019)]],ink,['Hand.'+side])
     for k in range(4):
         a=Vector((s*.655,(k-1.5)*.014,1.018));b=a+Vector((s*(.036-.003*abs(k-1.5)),0,-.024))
@@ -116,18 +125,33 @@ for s in [-1,1]:
         strip('Reference shin wrap '+side+str(k),pts,[.023]*len(pts),ink,['LowerLeg.'+side],side=(0,0,1))
     strip('Reference skirt panel '+side,[(s*.10,-.11,.94),(s*.15,-.125,.82),(s*.18,-.11,.66)],[.19,.18,.13],ink,['Hips','UpperLeg.'+side])
     strip('Reference long headband ribbon '+side,[(s*.06,.083,1.69),(s*.12,.16,1.68),(s*.23,.23,1.64),(s*.30,.31,1.60)],[.032,.034,.031,.012],ink,['Tie.'+side],side=(0,0,1))
+# Raised folded cowl across the back and shoulder line.
+v=[]
+for j,(z,rx,ry,cy) in enumerate([(1.32,.205,.11,.025),(1.39,.18,.13,.035),(1.47,.105,.108,.040),(1.49,.082,.085,.026)]):
+    for i in range(33):
+        a=-.05+pi*1.1*i/32
+        v.append((rx*cos(a),cy+ry*sin(a),z+.008*sin(a*4+j)))
+o=mesh('Reference folded rear hood',v,[(j*33+i,j*33+i+1,(j+1)*33+i+1,(j+1)*33+i) for j in range(3) for i in range(32)],fold,['Chest','Neck'])
+o.modifiers.new('Hood cloth thickness','SOLIDIFY').thickness=.004
+strip('Reference rear robe flap',[(0,.115,.96),(0,.15,.83),(0,.14,.69)],[.33,.36,.32],ink,['Hips','UpperLeg.L','UpperLeg.R'])
 tube('Reference wrapped waist sash',[((0,0,z),r,d) for z,r,d in [(.91,.193,.13),(.945,.198,.136),(.985,.184,.125),(1.015,.172,.115)]],fold,['Hips'],folds=.005)
 strip('Reference hanging sash',[(.10,-.14,.99),(.12,-.16,.84),(.15,-.17,.63),(.16,-.15,.53)],[.065,.073,.074,.055],ink,['Hips','UpperLeg.L'])
 for i in range(2):
     x=.19+i*.034
     tube('Reference utility vial '+str(i),[((x,-.075,z),r,r) for z,r in [(.84,.014),(.855,.017),(.925,.017),(.94,.014)]],glass,['Hips'],n=16)
     tube('Reference vial cap '+str(i),[((x,-.075,z),.018,.018) for z in [.937,.953]],metal,['Hips'],n=16)
-# Existing hair is still too tall; compact its crown and cover the back of the scalp.
+# Existing hair is still too tall; compact the crown. Rear scalp coverage remains a visual-review item.
 for o in scene.objects:
     if o.type=='MESH' and o.name.startswith(('Angular crown','Angular fringe')):
         for v in o.data.vertices:
             if v.co.z>1.73:v.co.z=1.73+(v.co.z-1.73)*.72
-# Keep original boot and weapon geometry and all animation keys.
+# Keep original boots and combat weapon geometry; retain both scabbards.
+# The combat version has one drawn sword. Add a separately named stowed hilt,
+# visible only in the viewer's sheathed inspection mode (not a weapon duplication in combat).
+a=Vector((-.24,.15,1.46));b=Vector((.24,.17,.65));direction=(a-b).normalized()
+tube('Reference stowed inspection grip',[(a,.015,.015),(a+direction*.17,.014,.014)],fold,['Chest'],n=12)
+tube('Reference stowed inspection guard',[(a-direction*.005,.04,.04),(a+direction*.009,.04,.04)],metal,['Chest'],n=12)
+# Keep original animation keys.
 rig.data.pose_position='POSE';scene.frame_set(1);bpy.context.view_layer.update()
 for o in created:
     assert all(math.isfinite(x) for v in o.data.vertices for x in v.co)
