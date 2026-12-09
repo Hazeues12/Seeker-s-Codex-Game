@@ -1,0 +1,71 @@
+name: Procedural Material Lab
+on:
+  push:
+    branches: [anime-blender-lab]
+    paths:
+      - 'research/visual-production/experiments/material_lab/**'
+      - '.github/workflows/material-lab.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  material:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Package pinned runtime
+        run: |
+          npm install --prefix /tmp/material-lab --no-audit --no-fund three@0.180.0 playwright@1.56.1 pngjs@7.0.0
+          /tmp/material-lab/node_modules/.bin/playwright install --with-deps chromium
+          mkdir -p /tmp/material-lab/site/{textures,vendor/three/examples}
+          cp research/visual-production/experiments/material_lab/bake.mjs /tmp/material-lab/
+          cp research/visual-production/experiments/material_lab/index.html /tmp/material-lab/site/
+          cp -r /tmp/material-lab/node_modules/three/build /tmp/material-lab/node_modules/three/LICENSE /tmp/material-lab/site/vendor/three/
+          cp -r /tmp/material-lab/node_modules/three/examples/jsm /tmp/material-lab/site/vendor/three/examples/
+      - name: Bake deterministic original maps twice
+        run: |
+          node /tmp/material-lab/bake.mjs /tmp/material-lab/site/textures
+          node /tmp/material-lab/bake.mjs /tmp/material-lab/repeat
+          diff -qr /tmp/material-lab/site/textures /tmp/material-lab/repeat
+      - name: Verify material rendering
+        run: |
+          python3 -m http.server 8765 --directory /tmp/material-lab/site >/tmp/material-http.log 2>&1 &
+          cat > /tmp/material-lab/test.mjs <<'EOF'
+          import {chromium} from 'playwright';
+          import {PNG} from 'pngjs';
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const browser=await chromium.launch({headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+          try{
+            const page=await browser.newPage({viewport:{width:844,height:520},deviceScaleFactor:1});
+            const errors=[];page.on('pageerror',e=>errors.push(String(e)));page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
+            await page.goto('http://localhost:8765/');
+            await page.waitForFunction(()=>window.materialLab?.ready||window.materialLab?.error,{},{timeout:60000});
+            const initial=await page.evaluate(()=>window.materialLab);
+            assert(initial.ready,JSON.stringify(initial));assert.equal(initial.maps,12);
+            assert(initial.colorSpaces.every(x=>x[0]==='srgb'&&x[1]===''&&x[2]===''));
+            const capture=async name=>PNG.sync.read(await page.locator('#stage').screenshot({path:'/tmp/material-lab/site/'+name+'.png'}));
+            const compare=(a,b)=>{assert.equal(a.data.length,b.data.length);let changed=0;for(let i=0;i<a.data.length;i+=4)if(Math.abs(a.data[i]-b.data[i])+Math.abs(a.data[i+1]-b.data[i+1])+Math.abs(a.data[i+2]-b.data[i+2])>24)changed++;return changed;};
+            const mapped=await capture('01-dry-maps');
+            await page.selectOption('#mode','flat');await page.waitForFunction(()=>window.materialLab.mode==='flat');const flat=await capture('02-flat');
+            await page.selectOption('#mode','maps');await page.waitForFunction(()=>window.materialLab.mode==='maps');
+            await page.uncheck('#normal');await page.waitForFunction(()=>!window.materialLab.normal);const noNormal=await capture('03-no-normal');
+            await page.check('#normal');await page.waitForFunction(()=>window.materialLab.normal);
+            await page.locator('#wet').evaluate(e=>{e.value=100;e.dispatchEvent(new Event('input'));});await page.waitForFunction(()=>window.materialLab.amount===1);const wet=await capture('04-wet');
+            await page.check('#night');await page.waitForFunction(()=>window.materialLab.night);await capture('05-wet-night');
+            await page.locator('#angle').evaluate(e=>{e.value=135;e.dispatchEvent(new Event('input'));});await page.waitForFunction(()=>window.materialLab.angle===135);await capture('06-moving-light');
+            const changes={flat:compare(mapped,flat),normal:compare(mapped,noNormal),wet:compare(mapped,wet)};
+            assert(Object.values(changes).every(n=>n>100),JSON.stringify(changes));
+            await page.setViewportSize({width:390,height:844});await capture('07-mobile');
+            assert.equal(errors.length,0,errors.join(';'));fs.writeFileSync('/tmp/material-lab/site/validation.json',JSON.stringify({initial,changes},null,2));console.log('MATERIAL_BROWSER_PASS',JSON.stringify({initial,changes}));
+          }finally{await browser.close();}
+          EOF
+          node /tmp/material-lab/test.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: procedural-material-studio
+          path: /tmp/material-lab/site/
+          if-no-files-found: warn
+          retention-days: 14
