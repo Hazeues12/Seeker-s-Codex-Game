@@ -1,0 +1,152 @@
+import bpy, math, json, struct
+from pathlib import Path
+from mathutils import Vector
+from math import sin,cos,pi
+out=Path('/tmp/rin-reference');out.mkdir(parents=True,exist_ok=True)
+bpy.ops.wm.open_mainfile(filepath='/tmp/hair-source/rin_hair_study.blend')
+scene=bpy.context.scene;rig=bpy.data.objects['Rin_Rig']
+action=rig.animation_data.action
+assert action and len(rig.data.bones)==21
+# All new surfaces use the original rest skeleton, not posed coordinates.
+rig.data.pose_position='REST';bpy.context.view_layer.update()
+def material(name,c):
+    m=bpy.data.materials.new(name);m.diffuse_color=(*c,1);m.use_nodes=True
+    p=m.node_tree.nodes.get('Principled BSDF');p.inputs['Base Color'].default_value=(*c,1);p.inputs['Roughness'].default_value=.88
+    return m
+ink=material('Reference ink cloth',(.018,.019,.024))
+fold=material('Reference charcoal folds',(.042,.043,.049))
+edge=material('Reference seam',(.065,.065,.073))
+mask=material('Reference fitted mask',(.012,.014,.018))
+skin=bpy.data.materials['Skin']
+hair=bpy.data.materials['Ink black hair']
+jade=material('Reference jade',(.12,.34,.16))
+black=material('Reference lash',(.006,.007,.009))
+white=material('Reference sclera',(.73,.71,.63))
+metal=material('Reference dark silver',(.24,.25,.27))
+glass=material('Reference blue vial',(.07,.22,.26))
+created=[]
+def remove(prefixes):
+    for o in list(scene.objects):
+        if o.type=='MESH' and o.name.startswith(prefixes):bpy.data.objects.remove(o,do_unlink=True)
+def mesh(name,v,f,mat,bones):
+    d=bpy.data.meshes.new(name);d.from_pydata(v,[],f);d.update()
+    o=bpy.data.objects.new(name,d);scene.collection.objects.link(o);d.materials.append(mat)
+    # Normals are recalculated on closed and open surfaces, no negative mirror transforms.
+    for p in d.polygons:p.use_smooth=True
+    groups={n:o.vertex_groups.new(name=n) for n in bones}
+    for p in d.vertices:
+        w=[]
+        for n in bones:
+            b=rig.data.bones[n];a=b.head_local;t=b.tail_local-a
+            q=a+t*max(0,min(1,(p.co-a).dot(t)/t.length_squared))
+            w.append((1/((p.co-q).length_squared+.0003),n))
+        w=sorted(w,reverse=True)[:2];s=sum(x for x,n in w)
+        for x,n in w:groups[n].add([p.index],x/s,'REPLACE')
+    mod=o.modifiers.new('Original humanoid rig','ARMATURE');mod.object=rig;mod.use_deform_preserve_volume=True
+    o.parent=rig;created.append(o);return o
+def tube(name,rows,mat,bones,n=32,folds=0):
+    v=[]
+    for j,(p,rx,ry) in enumerate(rows):
+        p=Vector(p);t=Vector(rows[min(j+1,len(rows)-1)][0])-Vector(rows[max(j-1,0)][0]);t.normalize()
+        side=t.cross(Vector((0,1,0)))
+        if side.length<.001:side=t.cross(Vector((1,0,0)))
+        side.normalize();depth=side.cross(t).normalized()
+        for i in range(n):
+            a=i*2*pi/n;k=folds*(sin(5*a+j*1.4)+.45*sin(9*a-j*.8))
+            v.append(tuple(p+side*(rx+k)*cos(a)+depth*(ry+k)*sin(a)))
+    f=[(j*n+i,j*n+(i+1)%n,(j+1)*n+(i+1)%n,(j+1)*n+i) for j in range(len(rows)-1) for i in range(n)]
+    f += [tuple(reversed(range(n))),tuple(range((len(rows)-1)*n,len(rows)*n))]
+    return mesh(name,v,f,mat,bones)
+def strip(name,centers,widths,mat,bones,side=(1,0,0)):
+    v=[]
+    for p,w in zip(centers,widths):
+        a=Vector(p);s=Vector(side)*w*.5;v.extend([a-s,a+s])
+    o=mesh(name,v,[(i*2,i*2+1,i*2+3,i*2+2) for i in range(len(centers)-1)],mat,bones)
+    solid=o.modifiers.new('Cloth thickness','SOLIDIFY');solid.thickness=.0025
+    return o
+# Remove cylindrical facial graphics and replace with a nose-bridge-to-chin shaped cloth panel.
+remove(('Mask fitted shell','Angular lash silhouette','Eye aperture','Iris','Pupil','Catchlight','Angular brow','Headband plate','Outer robe torso','Split robe skirt','Crossed lapel','Waist sash','Sash buckle','Utility pouch','Forearm wrap','Headband tie','Leg','Arm','Hand'))
+# Headspace matches original .22 scale at z=1.51. Face patch follows original ring contour.
+def hs(x,y,z):return (x*.22,y*.22,1.51+z*.22)
+def face_y(x):return .02-.36*math.sqrt(max(.05,1-(x/.46)**2))
+# Tapered black mask: high nose bridge and lower sides, with a central seam.
+v=[]
+for j in range(5):
+    t=j/4
+    for i in range(25):
+        u=i/24*2-1;x=u*(.45*(1-t)+.135*t)
+        top=.53-.08*abs(u);z=top*(1-t)+.04*t
+        y=face_y(x)-.025-.065*(1-abs(u))*sin(pi*(.22+.65*t))
+        if t>.65:y=y*(1-(t-.65)*1.4)-.04*(t-.65)*1.4
+        v.append(hs(x,y,z))
+o=mesh('Reference sculpted mask',v,[(j*25+i,j*25+i+1,(j+1)*25+i+1,(j+1)*25+i) for j in range(4) for i in range(24)],mask,['Head'])
+o.modifiers.new('Mask cloth thickness','SOLIDIFY').thickness=.0015
+def patch(name,pts,m,offset,s):
+    # Triangulate convex eye pieces with centered fan; consistent face-facing winding.
+    vv=[hs(s*x,face_y(s*x)-offset,z) for x,z in pts]
+    face=tuple(range(len(vv))) if s>0 else tuple(reversed(range(len(vv))))
+    return mesh(name,vv,[face],m,['Head'])
+for s in [-1,1]:
+    patch('Reference tapered lash',[(.055,.56),(.13,.61),(.26,.63),(.37,.60),(.31,.55),(.18,.53)],black,.027,s)
+    patch('Reference eye aperture',[(.085,.56),(.14,.587),(.25,.61),(.345,.59),(.29,.555),(.18,.548)],white,.035,s)
+    for name,rx,rz,m,off in [('Jade iris',.047,.030,jade,.043),('Narrow pupil',.018,.027,black,.05),('Eye glint',.008,.008,white,.057)]:
+        patch('Reference '+name,[(.22+rx*cos(i*2*pi/24),.58+rz*sin(i*2*pi/24)) for i in range(24)],m,off,s)
+    patch('Reference sharp brow',[(.065,.64),(.16,.66),(.32,.70),(.36,.68),(.18,.64)],hair,.033,s)
+# Cloth headband rather than bright metal block; sculpted collar and cross-wrap robe.
+patch('Reference dark forehead panel',[(-.27,.735),(.27,.735),(.27,.845),(-.27,.845)],fold,.052,1)
+tube('Reference high collar',[((0,0,1.36),.19,.13),((0,.018,1.43),.135,.105),((0,.014,1.49),.09,.085)],ink,['Chest','Neck'],folds=.008)
+tube('Reference layered torso',[((0,0,z),a,b) for z,a,b in [(.88,.172,.11),(.99,.165,.11),(1.08,.153,.103),(1.22,.195,.12),(1.33,.226,.125),(1.39,.20,.103)]],ink,['Hips','Spine','Chest'],folds=.009)
+for s in [-1,1]:
+    strip('Reference wrap lapel',[(s*.15,-.112,1.40),(s*.10,-.146,1.30),(0,-.15,1.18),(-s*.10,-.13,1.04)],[.057,.067,.076,.07],fold,['Chest','Spine','Hips'])
+    side='L' if s>0 else 'R'
+    arm=['UpperArm.'+side,'LowerArm.'+side]
+    tube('Reference gathered sleeve '+side,[((s*x,0,z),r,d) for x,z,r,d in [(.17,1.36,.086,.083),(.25,1.31,.083,.08),(.34,1.24,.074,.071),(.40,1.20,.064,.064),(.43,1.17,.055,.052),(.46,1.15,.046,.044)]],ink,arm,folds=.011)
+    tube('Reference wrapped forearm '+side,[((s*x,0,z),r,r*.92) for x,z,r in [(.43,1.17,.052),(.49,1.13,.047),(.55,1.09,.038),(.59,1.06,.031)]],fold,['LowerArm.'+side],folds=.003)
+    tube('Reference fingerless glove '+side,[((s*x,0,z),r,d) for x,z,r,d in [(.59,1.06,.031,.027),(.63,1.03,.039,.024),(.67,1.01,.028,.019)]],ink,['Hand.'+side])
+    for k in range(4):
+        a=Vector((s*.655,(k-1.5)*.014,1.018));b=a+Vector((s*(.036-.003*abs(k-1.5)),0,-.024))
+        tube('Reference exposed fingertip '+side+str(k),[(a,.009,.007),(b,.007,.006)],skin,['Hand.'+side],n=10)
+    leg=['UpperLeg.'+side,'LowerLeg.'+side]
+    tube('Reference baggy trousers '+side,[((s*x,y,z),r,d) for x,y,z,r,d in [(.095,0,.89,.10,.107),(.10,0,.77,.112,.105),(.11,0,.66,.105,.10),(.116,-.015,.54,.096,.09),(.117,-.015,.47,.095,.083),(.12,0,.42,.063,.06),(.12,0,.36,.043,.045)]],ink,leg,folds=.012)
+    tube('Reference shin cloth '+side,[((s*.12,0,z),r,r*.96) for z,r in [(.43,.054),(.32,.052),(.20,.043),(.12,.044),(.08,.043)]],fold,['LowerLeg.'+side,'Foot.'+side],folds=.003)
+    # diagonal wrap strips conform to limb rather than circular torus bands.
+    for k in range(8):
+        z=.12+k*.036
+        pts=[(s*.12+.046*cos(a),.048*sin(a),z+.015*cos(a)) for a in [j*2*pi/32 for j in range(33)]]
+        strip('Reference shin wrap '+side+str(k),pts,[.023]*len(pts),ink,['LowerLeg.'+side],side=(0,0,1))
+    strip('Reference skirt panel '+side,[(s*.10,-.11,.94),(s*.15,-.125,.82),(s*.18,-.11,.66)],[.19,.18,.13],ink,['Hips','UpperLeg.'+side])
+    strip('Reference long headband ribbon '+side,[(s*.06,.083,1.69),(s*.12,.16,1.68),(s*.23,.23,1.64),(s*.30,.31,1.60)],[.032,.034,.031,.012],ink,['Tie.'+side],side=(0,0,1))
+tube('Reference wrapped waist sash',[((0,0,z),r,d) for z,r,d in [(.91,.193,.13),(.945,.198,.136),(.985,.184,.125),(1.015,.172,.115)]],fold,['Hips'],folds=.005)
+strip('Reference hanging sash',[(.10,-.14,.99),(.12,-.16,.84),(.15,-.17,.63),(.16,-.15,.53)],[.065,.073,.074,.055],ink,['Hips','UpperLeg.L'])
+for i in range(2):
+    x=.19+i*.034
+    tube('Reference utility vial '+str(i),[((x,-.075,z),r,r) for z,r in [(.84,.014),(.855,.017),(.925,.017),(.94,.014)]],glass,['Hips'],n=16)
+    tube('Reference vial cap '+str(i),[((x,-.075,z),.018,.018) for z in [.937,.953]],metal,['Hips'],n=16)
+# Existing hair is still too tall; compact its crown and cover the back of the scalp.
+for o in scene.objects:
+    if o.type=='MESH' and o.name.startswith(('Angular crown','Angular fringe')):
+        for v in o.data.vertices:
+            if v.co.z>1.73:v.co.z=1.73+(v.co.z-1.73)*.72
+# Keep original boot and weapon geometry and all animation keys.
+rig.data.pose_position='POSE';scene.frame_set(1);bpy.context.view_layer.update()
+for o in created:
+    assert all(math.isfinite(x) for v in o.data.vertices for x in v.co)
+    assert all(abs(sum(g.weight for g in v.groups)-1)<1e-5 for v in o.data.vertices)
+bpy.ops.object.select_all(action='DESELECT')
+for o in scene.objects:
+    if o.type in ('MESH','ARMATURE'):o.select_set(True)
+bpy.context.view_layer.objects.active=rig
+bpy.ops.wm.save_as_mainfile(filepath=str(out/'Rin_Reference.blend'))
+p=out/'Rin_Reference.glb'
+bpy.ops.export_scene.gltf(filepath=str(p),export_format='GLB',use_selection=True,export_animations=True,export_skins=True,export_nla_strips=False,export_force_sampling=True)
+with p.open('rb') as f:
+    magic,version,total=struct.unpack('<4sII',f.read(12));size,kind=struct.unpack('<I4s',f.read(8));g=json.loads(f.read(size))
+assert magic==b'glTF' and version==2 and g.get('skins') and len(g.get('animations',[]))==1
+assert g['animations'][0]['name']==action.name
+cam=scene.camera;scene.render.resolution_x=768;scene.render.resolution_y=896;scene.cycles.samples=16
+cam.data.type='ORTHO';cam.data.ortho_scale=2.2
+for name,loc,frame in [('front',(0,-5,.95),1),('three_quarter',(3,-5,1.4),1),('back',(0,5,.95),1),('combat',(3,-5,1.4),14)]:
+    scene.frame_set(frame);cam.location=loc;cam.rotation_euler=(Vector((0,0,.91))-cam.location).to_track_quat('-Z','Y').to_euler()
+    scene.render.filepath=str(out/(name+'.png'));bpy.ops.render.render(write_still=True)
+report={'new_meshes':len(created),'bones':len(rig.data.bones),'animation':action.name,'bytes':p.stat().st_size,'scope':'Reference-driven rigged prototype; not final art or production replacement.'}
+(out/'validation.json').write_text(json.dumps(report,indent=2));print('RIN_REFERENCE_PASS',json.dumps(report))
