@@ -103,7 +103,7 @@ bv=[];bf=[]
 for j in range(5):
     for i in range(17):
         x=-.275+.55*i/16;z=.715+.145*j/4
-        bv.append(hs(x,face_y(x)-.066,z))
+        bv.append(hs(x,face_y(x)-.085,z))
 for j in range(4):
     for i in range(16):
         k=j*17+i;bf.append((k,k+1,k+18,k+17))
@@ -162,11 +162,8 @@ for i in range(2):
     x=.19+i*.034
     tube('Reference utility vial '+str(i),[((x,-.075,z),r,r) for z,r in [(.84,.014),(.855,.017),(.925,.017),(.94,.014)]],glass,['Hips'],n=16)
     tube('Reference vial cap '+str(i),[((x,-.075,z),.018,.018) for z in [.937,.953]],metal,['Hips'],n=16)
-# Existing hair is still too tall; compact the crown. Rear scalp coverage remains a visual-review item.
-for o in scene.objects:
-    if o.type=='MESH' and o.name.startswith(('Angular crown','Angular fringe')):
-        for v in o.data.vertices:
-            if v.co.z>1.73:v.co.z=1.73+(v.co.z-1.73)*.72
+# Replace the radial crown with overlapping asymmetric swept locks.
+remove(('Angular crown','Angular fringe','Hair main mass'))
 # Fit a continuous dark scalp cap around the occiput, temple and nape.
 # Separate mesh below pointed locks prevents exposed skin in rear/side views.
 n=64;rows=16;v=[]
@@ -183,18 +180,64 @@ for j in range(rows+1):
                 k=(z-A[0])/(B[0]-A[0]);rx,ry,cy=[A[q]*(1-k)+B[q]*k for q in (1,2,3)];break
         v.append(hs((rx+.027)*cos(a),cy+(ry+.031)*sin(a),z))
 mesh('Reference continuous scalp cap',v,[(j*n+i,j*n+(i+1)%n,(j+1)*n+(i+1)%n,(j+1)*n+i) for j in range(rows) for i in range(n)],hair,['Head'])
-# Layer smaller swept locks across back and sides, rather than adding tall spikes.
-rng=random.Random(60)
-for i in range(16):
-    a=.03+(pi-.06)*i/15
-    x=cos(a);y=sin(a)
-    z=.79+rng.uniform(-.08,.09)
-    pts=[hs(.30*x,.035+.26*y,z+.22),hs(.44*x,.045+.37*y,z+.05),hs(.45*x,.065+.39*y,z-.09),hs(.40*x,.065+.35*y,z-.27+rng.uniform(-.04,.04))]
-    tube('Reference swept nape lock %02d'%i,[(p,w,w*.42) for p,w in zip(pts,[.018,.024,.015,.001])],hair,['Head'],n=8)
+# Original sculpted lock surfaces: tapered blade cross-section with an offset ridge.
+# Directional layers follow the scalp rather than radiating from a single crown.
+rng=random.Random(61)
+ridge=material('Hair restrained satin ridge',(.027,.028,.032))
+def swept_lock(name,points,width):
+    a,b,c,d=map(Vector,points);verts=[];steps=12
+    for j in range(steps+1):
+        t=j/steps;u=1-t
+        p=u**3*a+3*u*u*t*b+3*u*t*t*c+t**3*d
+        tangent=(3*u*u*(b-a)+6*u*t*(c-b)+3*t*t*(d-c)).normalized()
+        normal=Vector((p.x,p.y-.035,(p.z-.65)*.7)).normalized()
+        side=tangent.cross(normal)
+        if side.length<.01:side=tangent.cross(Vector((0,1,0)))
+        side.normalize();normal=side.cross(tangent).normalized()
+        w=width*(.82+.30*sin(pi*t))*(1-t)**.65+.002
+        # A flattened six-point cross section, not a round cylinder.
+        for x,y in [(-1,0),(-.40,.22),(.12,.36),(1,0),(.32,-.17),(-.46,-.13)]:
+            q=p+side*x*w+normal*y*w;verts.append(hs(*q))
+    faces=[(j*6+i,j*6+(i+1)%6,(j+1)*6+(i+1)%6,(j+1)*6+i) for j in range(steps) for i in range(6)]
+    faces.extend([tuple(reversed(range(6))),tuple(range(steps*6,(steps+1)*6))])
+    ob=mesh(name,verts,faces,hair,['Head'])
+    ob.data.materials.append(ridge)
+    for poly in ob.data.polygons:
+        if poly.index<steps*6 and poly.index%6==1:poly.material_index=1
+    # Recalculate closed-mesh normals consistently.
+    import bmesh
+    bm=bmesh.new();bm.from_mesh(ob.data);bmesh.ops.recalc_face_normals(bm,faces=list(bm.faces));bm.to_mesh(ob.data);bm.free()
+    return ob
+# Rear and side locks arranged in descending, overlapping layers.
+for layer,(base,n) in enumerate([(.99,9),(.83,11),(.65,10)]):
+    for i in range(n):
+        a=.06+(pi-.12)*(i+.5)/n+rng.uniform(-.045,.045)
+        end=a+rng.uniform(.10,.36)
+        z=base+rng.uniform(-.035,.035);r=.48 if layer<2 else .44
+        p=[(.20*cos(a),.045+.20*sin(a),z+.16),(.39*cos(a),.045+.35*sin(a),z+.12),
+           (r*cos(end),.045+(r-.05)*sin(end),z-.04),
+           ((r+.09)*cos(end),.045+(r+.025)*sin(end),z-.21-rng.random()*.09)]
+        swept_lock('Rin layered rear %d %02d'%(layer,i),p,.095+rng.random()*.032)
+# Crown: irregular low swept silhouette, no identical radial spikes.
+for i in range(11):
+    a=2*pi*i/11+rng.uniform(-.14,.14);b=a+.38+rng.uniform(-.17,.12)
+    endz=1.10+rng.uniform(-.13,.12)
+    swept_lock('Rin swept crown %02d'%i,[(.075*cos(a),.055+.07*sin(a),1.045),(.23*cos(a),.05+.23*sin(a),1.20),(.40*cos(b),.05+.35*sin(b),1.20),(.57*cos(b),.05+.43*sin(b),endz)],.10+rng.random()*.045)
+# Hand-directed bangs: split around the forehead inscription with unequal lengths.
+# Central glyph field stays clear; side strands drop beside rather than over both eyes.
+fringe=[
+([(-.18,-.12,1.07),(-.31,-.31,1.04),(-.40,-.39,.83),(-.46,-.30,.48)],.112),
+([(-.09,-.20,1.10),(-.22,-.38,1.07),(-.30,-.42,.89),(-.35,-.40,.68)],.100),
+([(.01,-.15,1.13),(-.09,-.34,1.09),(-.23,-.40,1.00),(-.27,-.40,.82)],.105),
+([(.13,-.16,1.12),(.22,-.33,1.08),(.32,-.38,.92),(.38,-.35,.63)],.108),
+([(.23,-.07,1.06),(.40,-.23,1.02),(.47,-.30,.82),(.48,-.29,.46)],.105),
+([(-.33,-.06,.99),(-.45,-.16,.97),(-.50,-.23,.70),(-.48,-.21,.39)],.085),
+([(.34,-.02,.96),(.46,-.13,.91),(.51,-.20,.69),(.47,-.17,.36)],.083)]
+for i,(p,w) in enumerate(fringe):swept_lock('Rin directed fringe %02d'%i,p,w)
 # Matte black scabbards; only small metal fittings distinguish the two weapons.
 for ob in scene.objects:
     if ob.type=='MESH' and ob.name.startswith('Sword scabbard'):
-        ob.data.materials.clear();ob.data.materials.append(ink)
+        ob.data.materials.clear();ob.data.materials.append(fold)
 # Keep original boots and combat weapon geometry; retain both scabbards.
 # The combat version has one drawn sword. Add a separately named stowed hilt,
 # visible only in the viewer's sheathed inspection mode (not a weapon duplication in combat).
