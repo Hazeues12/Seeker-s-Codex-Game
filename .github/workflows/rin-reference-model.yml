@@ -53,7 +53,7 @@ jobs:
             const errors=[];page.on('pageerror',e=>errors.push(String(e)));
             await page.goto('http://localhost:8765/');
             await page.waitForFunction(()=>window.rinLab?.ready||window.rinLab?.error,{},{timeout:60000});
-            const initial=await page.evaluate(()=>window.rinLab);assert(initial.ready&&initial.skinned>30&&initial.clip==='Sword_Slash_Planted',JSON.stringify(initial));
+            const initial=await page.evaluate(()=>window.rinLab);assert(initial.ready&&initial.skinned>30&&initial.emblemMaps===1&&initial.clip==='Sword_Slash_Planted',JSON.stringify(initial));
             for(const v of ['front','three','back','portrait']){await page.selectOption('#view',v);await page.waitForTimeout(250);await page.locator('#stage').screenshot({path:'/tmp/rin-reference/game-'+v+'.png'});}
             await page.selectOption('#view','three');await page.locator('#pose').evaluate(e=>{e.value=33;e.dispatchEvent(new Event('input'));});await page.waitForFunction(()=>window.rinLab.time>.1);
             await page.locator('#stage').screenshot({path:'/tmp/rin-reference/game-combat.png'});
