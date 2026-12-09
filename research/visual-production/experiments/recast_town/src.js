@@ -6,7 +6,7 @@ import {clone} from 'three/addons/utils/SkeletonUtils.js';
 import {init,NavMeshQuery,Crowd} from 'recast-navigation';
 import {generateSoloNavMesh} from 'recast-navigation/generators';
 const $=id=>document.getElementById(id);window.recastLab={ready:false};
-try{
+async function boot(){try{
  await init();
  const renderer=new T.WebGLRenderer({antialias:true});renderer.setPixelRatio(1);$('stage').appendChild(renderer.domElement);
  const scene=new T.Scene();scene.background=new T.Color(0x899dad);scene.fog=new T.Fog(0x899dad,45,100);const cam=new T.PerspectiveCamera(45,1,.1,180);cam.position.set(28,17,27);const controls=new OrbitControls(cam,renderer.domElement);controls.target.set(0,1,0);controls.enableDamping=true;controls.update();
@@ -50,3 +50,5 @@ try{
  routeLines.visible=$('paths').checked;surface.visible=$('surface').checked;controls.update();
  const w=$('stage').clientWidth,h=$('stage').clientHeight,d=Math.min(devicePixelRatio||1,1.5,Math.sqrt(1100000/(w*h)));if(renderer.domElement.width!==Math.round(w*d)||renderer.domElement.height!==Math.round(h*d)){renderer.setSize(Math.round(w*d),Math.round(h*d),false);cam.aspect=w/h;cam.updateProjectionMatrix();}renderer.render(scene,cam);window.recastLab=metrics();$('status').textContent='Recast WASM · '+window.recastLab.arrived+'/6 arrived · '+window.recastLab.steps+' fixed steps · '+renderer.info.render.calls+' draw calls';});
 }catch(e){window.recastLab={ready:false,error:String(e)};$('status').textContent=String(e);console.error(e);}
+}
+boot();
