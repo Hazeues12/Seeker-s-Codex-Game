@@ -24,7 +24,15 @@ jobs:
       - name: Export rigged character
         run: |
           sudo apt-get update
-          sudo apt-get install -y blender python3-numpy
+          sudo apt-get install -y blender python3-numpy python3-pil fonts-noto-cjk
+          /usr/bin/python3 - <<'PY'
+          from PIL import Image,ImageDraw,ImageFont
+          im=Image.new('RGB',(512,128),(27,26,30));d=ImageDraw.Draw(im)
+          font=ImageFont.truetype('/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc',88,index=2)
+          d.rounded_rectangle((5,5,506,122),radius=12,outline=(55,54,58),width=3)
+          d.text((256,64),'黒龍',font=font,fill=(175,172,164),anchor='mm')
+          im.save('/tmp/rin-headband.png')
+          PY
           blender -b --python-exit-code 1 --python research/visual-production/experiments/rin_reference_model/refine.py
       - name: Browser runtime
         run: |
