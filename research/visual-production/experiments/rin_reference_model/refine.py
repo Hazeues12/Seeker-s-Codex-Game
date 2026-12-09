@@ -70,18 +70,34 @@ remove(('Mask fitted shell','Angular lash silhouette','Eye aperture','Iris','Pup
 # Headspace matches original .22 scale at z=1.51. Face patch follows original ring contour.
 def hs(x,y,z):return (x*.22,y*.22,1.51+z*.22)
 def face_y(x):return .02-.36*math.sqrt(max(.05,1-(x/.46)**2))
-# Tapered black mask: high nose bridge and lower sides, with a central seam.
-v=[]
-for j in range(5):
-    t=j/4
-    for i in range(25):
-        u=i/24*2-1;x=u*(.45*(1-t)+.135*t)
-        top=.545-.095*abs(u);z=top*(1-t)-.025*t
-        y=face_y(x)-.025-.065*(1-abs(u))*sin(pi*(.22+.65*t))
-        if t>.65:y=y*(1-(t-.65)*1.05)-.13*(t-.65)*1.05
+# Surface-following cloth mask: wrap the lower head rather than crossing the chin with a flat patch.
+head_profile=[(.0,.12,.13,0),(.12,.29,.24,-.015),(.32,.39,.32,0),(.57,.46,.36,.02),(.80,.46,.35,.03),(1.,.32,.27,.04),(1.08,.04,.04,.04)]
+def head_section(z):
+    for A,B in zip(head_profile,head_profile[1:]):
+        if A[0]<=z<=B[0]:
+            k=(z-A[0])/(B[0]-A[0]);return tuple(A[q]*(1-k)+B[q]*k for q in (1,2,3))
+    raise ValueError(z)
+v=[];n=64
+for j in range(13):
+    t=j/12
+    for i in range(n):
+        a=2*pi*i/n;front=max(0,-sin(a));nose=front**12
+        top=.31+.18*front+.055*nose
+        z=.018+(top-.018)*t
+        rx,ry,cy=head_section(z)
+        x=(rx+.024)*cos(a)
+        y=cy+(ry+.028)*sin(a)-.065*nose*sin(pi*t*.85)
         v.append(hs(x,y,z))
-o=mesh('Reference sculpted mask',v,[(j*25+i,j*25+i+1,(j+1)*25+i+1,(j+1)*25+i) for j in range(4) for i in range(24)],mask,['Head'])
+faces=[(j*n+i,j*n+(i+1)%n,(j+1)*n+(i+1)%n,(j+1)*n+i) for j in range(12) for i in range(n)]
+faces.append(tuple(reversed(range(n))))
+o=mesh('Reference sculpted mask',v,faces,mask,['Head'])
 o.modifiers.new('Mask cloth thickness','SOLIDIFY').thickness=.0015
+# Subtle center stitching on the nose and chin, not a bright graphic stripe.
+seam=[]
+for i in range(12):
+    t=i/11;z=.025+.50*t;rx,ry,cy=head_section(z)
+    seam.append(hs(0,cy-ry-.030-.065*sin(pi*t*.85),z))
+strip('Reference mask center stitch',seam,[.0015]*len(seam),fold,['Head'])
 def patch(name,pts,m,offset,s):
     # Triangulate convex eye pieces with centered fan; consistent face-facing winding.
     vv=[hs(s*x,face_y(s*x)-offset,z) for x,z in pts]
@@ -122,7 +138,7 @@ for s in [-1,1]:
         strip('Reference inner collar',[(-.145,-.116,1.395),(-.085,-.135,1.32),(-.028,-.146,1.245)],[.052,.052,.043],fold,['Chest','Spine'])
     side='L' if s>0 else 'R'
     arm=['UpperArm.'+side,'LowerArm.'+side]
-    tube('Reference gathered sleeve '+side,[((s*x,0,z),r,d) for x,z,r,d in [(.17,1.36,.086,.083),(.25,1.31,.083,.08),(.34,1.24,.074,.071),(.40,1.20,.064,.064),(.43,1.17,.055,.052),(.46,1.15,.046,.044)]],ink,arm,folds=.011)
+    tube('Reference gathered sleeve '+side,[((s*x,0,z),r,d) for x,z,r,d in [(.17,1.36,.086,.083),(.21,1.34,.087,.082),(.25,1.31,.083,.080),(.30,1.28,.081,.076),(.34,1.24,.074,.071),(.38,1.215,.071,.065),(.40,1.20,.064,.064),(.43,1.17,.058,.054),(.445,1.16,.054,.051),(.46,1.15,.051,.049)]],ink,arm,folds=.011)
     tube('Reference wrapped forearm '+side,[((s*x,0,z),r,r*.92) for x,z,r in [(.43,1.17,.052),(.49,1.13,.047),(.55,1.09,.038),(.59,1.06,.031)]],fold,['LowerArm.'+side],folds=.003)
     # Overlapping slanted wrist wraps following forearm direction.
     axis=Vector((s*.17,0,-.12)).normalized();sidevec=axis.cross(Vector((0,1,0))).normalized();depth=sidevec.cross(axis).normalized()
@@ -138,8 +154,9 @@ for s in [-1,1]:
         a=Vector((s*.655,(k-1.5)*.014,1.018));b=a+Vector((s*(.036-.003*abs(k-1.5)),0,-.024))
         tube('Reference exposed fingertip '+side+str(k),[(a,.009,.007),(b,.007,.006)],skin,['Hand.'+side],n=10)
     leg=['UpperLeg.'+side,'LowerLeg.'+side]
-    tube('Reference baggy trousers '+side,[((s*x,y,z),r,d) for x,y,z,r,d in [(.095,0,.89,.10,.107),(.10,0,.77,.112,.105),(.11,0,.66,.105,.10),(.116,-.015,.54,.096,.09),(.117,-.015,.47,.095,.083),(.12,0,.42,.063,.06),(.12,0,.36,.043,.045)]],ink,leg,folds=.012)
-    tube('Reference shin cloth '+side,[((s*.12,0,z),r,r*.96) for z,r in [(.43,.054),(.32,.052),(.20,.043),(.12,.044),(.08,.043)]],fold,['LowerLeg.'+side,'Foot.'+side],folds=.003)
+    tube('Reference baggy trousers '+side,[((s*x,y,z),r,d) for x,y,z,r,d in [(.095,0,.89,.10,.107),(.10,0,.77,.112,.105),(.11,0,.66,.105,.10),(.116,-.015,.54,.096,.09),(.117,-.015,.49,.095,.083),(.119,-.012,.46,.081,.075),(.12,-.005,.435,.073,.068),(.12,0,.415,.063,.061),(.12,0,.395,.059,.057)]],ink,leg,folds=.012)
+    tube('Reference gathered trouser cuff '+side,[((s*.12,0,z),r,r*.96) for z,r in [(.432,.067),(.413,.069),(.39,.063),(.378,.056)]],ink,['LowerLeg.'+side],folds=.002)
+    tube('Reference shin cloth '+side,[((s*.12,0,z),r,r*.96) for z,r in [(.41,.054),(.32,.052),(.20,.043),(.12,.044),(.08,.043)]],fold,['LowerLeg.'+side,'Foot.'+side],folds=.003)
     # diagonal wrap strips conform to limb rather than circular torus bands.
     for k in range(8):
         z=.12+k*.036
@@ -156,7 +173,21 @@ for j,(z,rx,ry,cy) in enumerate([(1.32,.205,.11,.025),(1.39,.18,.13,.035),(1.47,
 o=mesh('Reference folded rear hood',v,[(j*33+i,j*33+i+1,(j+1)*33+i+1,(j+1)*33+i) for j in range(3) for i in range(32)],fold,['Chest','Neck'])
 o.modifiers.new('Hood cloth thickness','SOLIDIFY').thickness=.004
 strip('Reference rear robe flap',[(0,.115,.96),(0,.15,.83),(0,.14,.69)],[.33,.36,.32],ink,['Hips','UpperLeg.L','UpperLeg.R'])
-tube('Reference wrapped waist sash',[((0,0,z),r,d) for z,r,d in [(.91,.193,.13),(.945,.198,.136),(.985,.184,.125),(1.015,.172,.115)]],fold,['Hips'],folds=.005)
+tube('Reference wrapped waist sash',[((0,0,z),r,d) for z,r,d in [(.91,.193,.13),(.945,.198,.136),(.985,.184,.125),(1.015,.172,.115)]],ink,['Hips'],folds=.004)
+# Three overlapping fabric belts with diagonal creases, matching the reference's tied sash.
+for k in range(3):
+    v=[];n=48
+    for j in range(3):
+        for i in range(n):
+            a=i*2*pi/n;z=.922+k*.029+(j-1)*.018+.011*sin(a+k*.55)
+            rx=.202-k*.006+(.002 if j==1 else 0);ry=.140-k*.006+(.002 if j==1 else 0)
+            v.append((rx*cos(a),ry*sin(a),z))
+    ob=mesh('Reference layered sash %d'%k,v,[(j*n+i,j*n+(i+1)%n,(j+1)*n+(i+1)%n,(j+1)*n+i) for j in range(2) for i in range(n)],fold if k==1 else ink,['Hips'])
+    ob.modifiers.new('Sash edge thickness','SOLIDIFY').thickness=.0025
+# Raised cloth folds follow the wrap neckline and compress towards the belt.
+for s in (-1,1):
+    strip('Reference cowl folded rim',[(s*.175,-.088,1.385),(s*.133,-.143,1.344),(s*.07,-.154,1.28),(0,-.147,1.255)],[.045,.052,.050,.034],fold,['Chest','Neck'])
+    strip('Reference waist compression fold',[(s*.155,-.08,1.07),(s*.115,-.118,1.033),(s*.055,-.127,1.018)],[.014,.019,.010],fold,['Spine','Hips'])
 strip('Reference hanging sash',[(.10,-.14,.99),(.12,-.16,.84),(.15,-.17,.63),(.16,-.15,.53)],[.065,.073,.074,.055],ink,['Hips','UpperLeg.L'])
 for i in range(2):
     x=.19+i*.034
@@ -234,6 +265,29 @@ fringe=[
 ([(-.33,-.06,.99),(-.45,-.16,.97),(-.50,-.23,.70),(-.48,-.21,.39)],.085),
 ([(.34,-.02,.96),(.46,-.13,.91),(.51,-.20,.69),(.47,-.17,.36)],.083)]
 for i,(p,w) in enumerate(fringe):swept_lock('Rin directed fringe %02d'%i,p,w)
+# Add a few lifted irregular top locks, rather than a symmetric spiked crown.
+for i,(pts,w) in enumerate([
+    ([(-.13,.015,1.09),(-.20,.035,1.22),(-.27,.03,1.27),(-.37,-.02,1.31)],.095),
+    ([(.02,.08,1.07),(.03,.07,1.25),(.13,.02,1.31),(.20,-.03,1.37)],.097),
+    ([(.18,.09,1.06),(.29,.10,1.21),(.37,.10,1.23),(.48,.08,1.24)],.082),
+    ([(-.15,.16,1.04),(-.27,.22,1.18),(-.39,.24,1.22),(-.48,.23,1.18)],.083)
+]):
+    swept_lock('Rin lifted crown %02d'%i,pts,w)
+# Merge only Head-weighted hair surfaces with identical deform modifier semantics.
+# Joining retains materials and exact geometry; verify counts and all Head weights.
+hair_parts=[o for o in created if o.name.startswith(('Rin layered rear','Rin swept crown','Rin directed fringe','Rin lifted crown','Reference continuous scalp cap'))]
+hair_before={'objects':len(hair_parts),'vertices':sum(len(o.data.vertices) for o in hair_parts),'faces':sum(len(o.data.polygons) for o in hair_parts)}
+assert all(len(o.vertex_groups)==1 and o.vertex_groups[0].name=='Head' and len(o.modifiers)==1 and o.modifiers[0].object==rig for o in hair_parts)
+bpy.ops.object.select_all(action='DESELECT')
+for o in hair_parts:o.select_set(True)
+merged=hair_parts[0];bpy.context.view_layer.objects.active=merged
+created=[o for o in created if o not in hair_parts]
+bpy.ops.object.join()
+merged.name='Rin merged layered hair';created.append(merged)
+assert len(merged.data.vertices)==hair_before['vertices'] and len(merged.data.polygons)==hair_before['faces']
+assert all(len(v.groups)==1 and abs(v.groups[0].weight-1)<1e-6 for v in merged.data.vertices)
+hair_after={'objects':1,'vertices':len(merged.data.vertices),'faces':len(merged.data.polygons),'materials':len(merged.data.materials)}
+print('RIN_HAIR_BATCH',json.dumps({'before':hair_before,'after':hair_after}))
 # Matte black scabbards; only small metal fittings distinguish the two weapons.
 for ob in scene.objects:
     if ob.type=='MESH' and ob.name.startswith('Sword scabbard'):
@@ -265,5 +319,5 @@ cam.data.type='ORTHO';cam.data.ortho_scale=2.2
 for name,loc,frame in [('front',(0,-5,.95),1),('three_quarter',(3,-5,1.4),1),('back',(0,5,.95),1),('combat',(3,-5,1.4),14)]:
     scene.frame_set(frame);cam.location=loc;cam.rotation_euler=(Vector((0,0,.91))-cam.location).to_track_quat('-Z','Y').to_euler()
     scene.render.filepath=str(out/(name+'.png'));bpy.ops.render.render(write_still=True)
-report={'new_meshes':len(created),'bones':len(rig.data.bones),'animation':action.name,'bytes':p.stat().st_size,'scope':'Reference-driven rigged prototype; not final art or production replacement.'}
+report={'new_meshes':len(created),'bones':len(rig.data.bones),'animation':action.name,'bytes':p.stat().st_size,'hair_batch':{'before':hair_before,'after':hair_after},'scope':'Reference-driven rigged prototype; not final art or production replacement.'}
 (out/'validation.json').write_text(json.dumps(report,indent=2));print('RIN_REFERENCE_PASS',json.dumps(report))
