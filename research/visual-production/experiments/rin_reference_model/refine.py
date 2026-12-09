@@ -94,7 +94,23 @@ for s in [-1,1]:
         patch('Reference '+name,[(.22+rx*cos(i*2*pi/24),.58+rz*sin(i*2*pi/24)) for i in range(24)],m,off,s)
     patch('Reference sharp brow',[(.065,.64),(.16,.66),(.32,.70),(.36,.68),(.18,.64)],hair,.033,s)
 # Cloth headband rather than bright metal block; sculpted collar and cross-wrap robe.
-patch('Reference dark forehead panel',[(-.27,.735),(.27,.735),(.27,.845),(-.27,.845)],fold,.052,1)
+# Textured dark fabric patch; actual glyphs generated from Noto CJK in CI.
+bandmat=material('Reference embroidered headband',(.65,.65,.65))
+tex=bandmat.node_tree.nodes.new('ShaderNodeTexImage')
+tex.image=bpy.data.images.load('/tmp/rin-headband.png');tex.image.pack()
+bandmat.node_tree.links.new(tex.outputs['Color'],bandmat.node_tree.nodes.get('Principled BSDF').inputs['Base Color'])
+bv=[];bf=[]
+for j in range(5):
+    for i in range(17):
+        x=-.275+.55*i/16;z=.715+.145*j/4
+        bv.append(hs(x,face_y(x)-.066,z))
+for j in range(4):
+    for i in range(16):
+        k=j*17+i;bf.append((k,k+1,k+18,k+17))
+band=mesh('Reference embroidered forehead panel',bv,bf,bandmat,['Head'])
+uv=band.data.uv_layers.new(name='Embroidery UV')
+for loop in band.data.loops:
+    j,i=divmod(loop.vertex_index,17);uv.data[loop.index].uv=(i/16,j/4)
 tube('Reference high collar',[((0,0,1.36),.19,.13),((0,.018,1.43),.135,.105),((0,.014,1.49),.09,.085),((0,.002,1.545),.065,.071)],ink,['Chest','Neck'],folds=.008)
 tube('Reference layered torso',[((0,0,z),a,b) for z,a,b in [(.88,.172,.11),(.99,.165,.11),(1.08,.153,.103),(1.22,.195,.12),(1.33,.226,.125),(1.39,.20,.103)]],ink,['Hips','Spine','Chest'],folds=.009)
 for s in [-1,1]:
